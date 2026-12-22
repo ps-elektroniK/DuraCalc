@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build
+        run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Verify that the app requests no permissions
+        run: |
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          apk=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          "$aapt2" dump permissions "$apk"
+          if "$aapt2" dump permissions "$apk" | grep -q 'uses-permission'; then
+            echo "::error::The app requests permissions"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuraCalc-test
+          path: app/build/outputs/apk/debug/*.apk
