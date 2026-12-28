@@ -2,6 +2,7 @@ package io.github.ps_elektronik.duracalc.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import io.github.ps_elektronik.duracalc.R
 
 enum class ThemeMode(val label: Int) {
@@ -10,11 +11,35 @@ enum class ThemeMode(val label: Int) {
     DARK(R.string.theme_dark),
 }
 
-enum class Accent(val light: Color, val dark: Color, val label: Int) {
-    STANDARD(Color(0xFF0B4F54), Color(0xFF8CC8FF), R.string.accent_standard),
-    TEAL(Color(0xFF0B665E), Color(0xFF4FD1C5), R.string.accent_teal),
-    GREEN(Color(0xFF24642B), Color(0xFF8BE28B), R.string.accent_green),
-    LILAC(Color(0xFF5B3FA6), Color(0xFFC3B1FF), R.string.accent_lilac),
+/** Accent color as hue, saturation and lightness, so it can be adjusted freely. */
+data class Accent(val hue: Int, val saturation: Int, val lightness: Int) {
+    val color: Color get() = Color.hsl(hue.toFloat(), saturation / 100f, lightness / 100f)
+
+    fun encode() = "$hue,$saturation,$lightness"
+
+    companion object {
+        fun decode(text: String?): Accent? {
+            val v = text.orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+            return if (v.size == 3 && v[0] in 0..359 && v[1] in 0..100 && v[2] in 0..100) Accent(v[0], v[1], v[2]) else null
+        }
+    }
+}
+
+/** Presets for the light and dark design; the first one is the default. */
+val LIGHT_ACCENTS = listOf(
+    R.string.accent_petrol to Accent(184, 77, 19), R.string.accent_teal to Accent(175, 81, 22),
+    R.string.accent_green to Accent(127, 47, 27), R.string.accent_lilac to Accent(256, 45, 45),
+)
+val DARK_ACCENTS = listOf(
+    R.string.accent_ice to Accent(209, 100, 77), R.string.accent_teal to Accent(174, 58, 57),
+    R.string.accent_green to Accent(120, 60, 72), R.string.accent_lilac to Accent(254, 100, 85),
+)
+
+/** Contrast ratio according to WCAG. */
+fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance()
+    val y = b.luminance()
+    return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
 }
 
 data class Palette(
@@ -33,12 +58,21 @@ data class Palette(
     val warnBackground: Color,
     val warnText: Color,
     val warnBorder: Color,
+    val keypad: Color,
+    val key: Color,
+    val tip: Color,
+    val pending: Color,
     val chartBreak: Color,
+    val chartShort: Color,
+    val chartAdded: Color,
     val chartOutside: Color,
 )
 
+/** Black or white, whichever is easier to read on [color]. */
+private fun onColor(color: Color) = if (color.luminance() > 0.18f) Color.Black else Color.White
+
 /** The dark palette uses pure black surfaces to save power on OLED displays. */
-fun palette(dark: Boolean, accent: Accent): Palette = if (dark) Palette(
+fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
     dark = true,
     background = Color(0xFF000000),
     surface = Color(0xFF000000),
@@ -46,15 +80,21 @@ fun palette(dark: Boolean, accent: Accent): Palette = if (dark) Palette(
     muted = Color(0xFFA9B7B4),
     border = Color(0xFF5A6864),
     line = Color(0xFF2B3533),
-    accent = accent.dark,
-    onAccent = Color(0xFF000000),
+    accent = accent,
+    onAccent = onColor(accent),
     resultBackground = Color(0xFF000000),
-    resultText = accent.dark,
+    resultText = accent,
     resultMuted = Color(0xFFC3CECC),
     warnBackground = Color(0xFF000000),
     warnText = Color(0xFFFFC65C),
     warnBorder = Color(0xFFFFC65C),
+    keypad = Color(0xFF0B0F0E),
+    key = Color(0xFF1B2221),
+    tip = Color(0xFF161D1C),
+    pending = Color(0xFFFFC65C),
     chartBreak = Color(0xFF6A7975),
+    chartShort = Color(0xFFFF6257),
+    chartAdded = Color(0xFFFFC65C),
     chartOutside = Color(0xFFE9EFED),
 ) else Palette(
     dark = false,
@@ -64,16 +104,22 @@ fun palette(dark: Boolean, accent: Accent): Palette = if (dark) Palette(
     muted = Color(0xFF40524F),
     border = Color(0xFF7F918E),
     line = Color(0xFFCDD8D6),
-    accent = accent.light,
-    onAccent = Color(0xFFFFFFFF),
-    resultBackground = accent.light,
-    resultText = Color(0xFFFFFFFF),
-    resultMuted = Color(0xFFE3EDEC),
+    accent = accent,
+    onAccent = onColor(accent),
+    resultBackground = accent,
+    resultText = onColor(accent),
+    resultMuted = onColor(accent),
     warnBackground = Color(0xFFFBE3B5),
     warnText = Color(0xFF4A3000),
     warnBorder = Color(0xFFFBE3B5),
+    keypad = Color(0xFFDDE4E3),
+    key = Color(0xFFFFFFFF),
+    tip = Color(0xFFDDE8E7),
+    pending = Color(0xFF6B4500),
     chartBreak = Color(0xFF6F8783),
+    chartShort = Color(0xFFB3261E),
+    chartAdded = Color(0xFFE8A317),
     chartOutside = Color(0xFFB4D0E2),
 )
 
-val LocalPalette = staticCompositionLocalOf { palette(false, Accent.STANDARD) }
+val LocalPalette = staticCompositionLocalOf { palette(false, LIGHT_ACCENTS.first().second.color) }

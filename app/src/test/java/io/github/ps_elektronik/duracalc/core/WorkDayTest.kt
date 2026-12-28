@@ -137,4 +137,39 @@ class WorkDayTest {
         assertEquals(list, ProfileCodec.decode(ProfileCodec.encode(list)))
         assertEquals(listOf(Profile(name = "x")), ProfileCodec.decode("name=x&mode=??&days=1,2&pause=-5&%%%"))
     }
+
+    @Test fun suggestedBreak() {
+        assertEquals(30, suggestPause(std, t(7), null, emptyList(), 480))
+        assertEquals(20, suggestPause(std, t(7), null, listOf(loose(10)), 480))
+        assertEquals(15, suggestPause(std, t(7), null, listOf(loose(30)), 480))
+        assertEquals(45, suggestPause(std, t(7), t(18), emptyList(), 480))
+        assertEquals(15, suggestPause(std, t(7), t(12), emptyList(), 480))
+        assertEquals(360, evaluate(std, t(7), t(15, 30), auto(10), 480).threshold)
+    }
+
+    @Test fun typedEntries() {
+        fun clock(s: String) = entryValue(EntryKind.CLOCK, s)
+        assertEquals(420, clock("07")); assertNull(clock("073")); assertEquals(450, clock("0730")); assertEquals(450, clock("730"))
+        assertTrue(entryComplete(EntryKind.CLOCK, "730")); assertTrue(!entryComplete(EntryKind.CLOCK, "16"))
+        assertTrue(!entryComplete(EntryKind.CLOCK, "160")); assertTrue(entryComplete(EntryKind.CLOCK, "1600"))
+        assertNull(clock("2575")); assertEquals(2310, entryValue(EntryKind.HOURS, "38,5"))
+    }
+
+    private fun sum(keys: String): SumInput = keys.fold(SumInput()) { s, k ->
+        when (k) {
+            'T' -> s.unit(SumUnit.DAYS); 'h' -> s.unit(SumUnit.HOURS); 'm' -> s.unit(SumUnit.MINUTES)
+            '+' -> s.sign(false); '-' -> s.sign(true); '<' -> s.erase(); else -> s.key(k)
+        }
+    }
+
+    @Test fun sumInput() {
+        assertEquals(1820L, sum("30h+20m").total)
+        assertEquals(-1090L, sum("5h50m-1T").total)
+        assertEquals(90L, sum("1.5h").total)
+        assertEquals(-120L, sum("-2h").total)
+        assertEquals(60L, sum("1h+30").total); assertTrue(sum("1h+30").needsUnit)
+        assertEquals(sum("3"), sum("3+h<")); assertEquals(SumInput(), sum("3h<<"))
+        assertEquals(sum("1h-"), sum("1h+-")); assertEquals(sum("5h"), sum("05h"))
+        assertEquals(SumInput(), sum("<h"))
+    }
 }

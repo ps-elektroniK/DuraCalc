@@ -18,7 +18,7 @@ JDK 17 and the Android SDK are required:
 
     ./gradlew testDebugUnitTest assembleDebug
 
-Every push to `main` builds a test version (see Actions). A tag such as `v1.0.0` creates a signed release. This needs two repository secrets: `KEYSTORE_BASE64` (keystore with the key alias `duracalc`, base64 encoded) and `KEYSTORE_PASSWORD`.
+Every push to `main` builds a test version (see Actions). A tag such as `v0.0.2` creates a signed release. This needs two repository secrets: `KEYSTORE_BASE64` (keystore with the key alias `duracalc`, base64 encoded) and `KEYSTORE_PASSWORD`.
 
 The calculation rules are in `app/src/main/java/.../core`, independent of Android, with tests in `app/src/test`.
 

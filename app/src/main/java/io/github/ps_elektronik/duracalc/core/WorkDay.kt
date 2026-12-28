@@ -71,6 +71,8 @@ data class DayResult(
     val credited: Int,
     /** Work relevant for breaks and the daily limit. */
     val work: Int,
+    /** Working time above which [required] applies, 0 if no break is required. */
+    val threshold: Int,
 )
 
 data class EndResult(val end: Int, val fits: Boolean, val missing: Int = 0)
@@ -92,14 +94,13 @@ private fun inWindows(a: Int, b: Int, w: List<IntRange>) = w.sumOf { overlap(a, 
 /** Minutes between [start] and [end] that fall into the German night period, 23:00 to 06:00. */
 fun nightMinutes(start: Int, end: Int) = inWindows(start, end, windows(1380, 360))
 
-private fun Profile.requiredFor(work: Int): Int {
-    val list = when (rule) {
-        Rule.NONE -> emptyList()
-        Rule.LEGAL -> LEGAL_STEPS
-        Rule.CUSTOM -> steps
-    }
-    return list.filter { work > it.above }.maxOfOrNull { it.pause } ?: 0
-}
+private fun Profile.stepFor(work: Int): Step? = when (rule) {
+    Rule.NONE -> emptyList()
+    Rule.LEGAL -> LEGAL_STEPS
+    Rule.CUSTOM -> steps
+}.filter { work > it.above }.maxByOrNull { it.pause }
+
+private fun Profile.requiredFor(work: Int): Int = stepFor(work)?.pause ?: 0
 
 /** Timed breaks as absolute, merged intervals clipped to the working day. */
 private fun intervals(start: Int, end: Int, entries: List<Pause>): List<Pair<Int, Int>> {
@@ -134,7 +135,8 @@ fun evaluate(p: Profile, start: Int, end: Int, input: PauseInput, target: Int): 
     val base = if (p.outsideCounts) attendance else insideGross
     val timedBase = if (p.outsideCounts) timedAll else timedInside
     val entered = timedBase + loose
-    val required = p.requiredFor(if (p.basis == Basis.TARGET) target else base - entered)
+    val step = p.stepFor(if (p.basis == Basis.TARGET) target else base - entered)
+    val required = step?.pause ?: 0
 
     var pause = entered
     if (required > entered && (if (input.manual) p.shortManual else p.shortAuto) == Short.RULE) {
@@ -156,6 +158,7 @@ fun evaluate(p: Profile, start: Int, end: Int, input: PauseInput, target: Int): 
         required = required,
         credited = credited,
         work = if (p.outsideCounts) credited + outside else credited,
+        threshold = step?.above ?: 0,
     )
 }
 
@@ -184,3 +187,10 @@ fun findLimit(p: Profile, start: Int, input: PauseInput, target: Int): Int? =
 
 /** Minutes from [now] (clock time) to [end]; negative once [end] has passed. */
 fun remaining(start: Int, end: Int, now: Int): Int = end - (if (now < start - DAY / 2) now + DAY else now)
+
+/** Suggested length for another manual break: whatever is missing to the required break, otherwise 15 minutes. */
+fun suggestPause(p: Profile, start: Int, end: Int?, entries: List<Pause>, target: Int): Int {
+    val input = PauseInput(true, entries = entries)
+    val day = evaluate(p, start, end ?: findEnd(p, start, input, target).end, input, target)
+    return (day.required - day.entered).takeIf { it > 0 } ?: 15
+}

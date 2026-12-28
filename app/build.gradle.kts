@@ -15,11 +15,18 @@ android {
         applicationId = "io.github.ps_elektronik.duracalc"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "0.0.2"
     }
 
     signingConfigs {
+        // Public key for test builds only, so they can be updated without uninstalling.
+        getByName("debug") {
+            storeFile = file("test-key.p12")
+            storePassword = "android"
+            keyAlias = "test"
+            keyPassword = "android"
+        }
         if (keystore != null) create("release") {
             storeFile = file(keystore)
             storePassword = System.getenv("KEYSTORE_PASSWORD")

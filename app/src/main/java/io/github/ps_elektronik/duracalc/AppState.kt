@@ -10,15 +10,17 @@ import io.github.ps_elektronik.duracalc.core.Pause
 import io.github.ps_elektronik.duracalc.core.PauseInput
 import io.github.ps_elektronik.duracalc.core.Profile
 import io.github.ps_elektronik.duracalc.core.ProfileCodec
+import io.github.ps_elektronik.duracalc.core.SumInput
 import io.github.ps_elektronik.duracalc.ui.Accent
+import io.github.ps_elektronik.duracalc.ui.DARK_ACCENTS
+import io.github.ps_elektronik.duracalc.ui.KeypadState
+import io.github.ps_elektronik.duracalc.ui.LIGHT_ACCENTS
 import io.github.ps_elektronik.duracalc.ui.ThemeMode
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
-enum class Screen { MOMENT, WORK, COUNTDOWN, SUM, PROFILE, SETTINGS }
-
-data class SumRow(val negative: Boolean = false, val hours: Int = 0, val minutes: Int = 0)
+enum class Screen { MOMENT, WORK, COUNTDOWN, SUM, PROFILE, SETTINGS, ACCENT }
 
 /** Persists profiles and settings only. Calculator inputs are intentionally not stored. */
 class Store(context: Context) {
@@ -33,13 +35,18 @@ class Store(context: Context) {
     var theme: String
         get() = prefs.getString("theme", "").orEmpty()
         set(value) = prefs.edit().putString("theme", value).apply()
-    var accent: String
-        get() = prefs.getString("accent", "").orEmpty()
-        set(value) = prefs.edit().putString("accent", value).apply()
+    var lightAccent: String
+        get() = prefs.getString("accentLight", "").orEmpty()
+        set(value) = prefs.edit().putString("accentLight", value).apply()
+    var darkAccent: String
+        get() = prefs.getString("accentDark", "").orEmpty()
+        set(value) = prefs.edit().putString("accentDark", value).apply()
 }
 
 /** Holds everything the screens show. Lives as long as the activity. */
 class AppState(private val store: Store) {
+    val keypad = KeypadState()
+
     /** True only while the app is on screen; nothing is updated otherwise. */
     var visible by mutableStateOf(false)
     var now: ZonedDateTime by mutableStateOf(ZonedDateTime.now())
@@ -51,7 +58,9 @@ class AppState(private val store: Store) {
 
     var theme by mutableStateOf(ThemeMode.values().firstOrNull { it.name == store.theme } ?: ThemeMode.SYSTEM)
         private set
-    var accent by mutableStateOf(Accent.values().firstOrNull { it.name == store.accent } ?: Accent.STANDARD)
+    var lightAccent by mutableStateOf(Accent.decode(store.lightAccent) ?: LIGHT_ACCENTS.first().second)
+        private set
+    var darkAccent by mutableStateOf(Accent.decode(store.darkAccent) ?: DARK_ACCENTS.first().second)
         private set
 
     // Moment and countdown share the starting point.
@@ -70,7 +79,7 @@ class AppState(private val store: Store) {
     var toDate: LocalDate by mutableStateOf(LocalDate.of(LocalDate.now().year + 1, 1, 1))
     var toTime by mutableStateOf(0)
 
-    var rows by mutableStateOf(listOf(SumRow(), SumRow()))
+    var sum by mutableStateOf(SumInput())
     var withDays by mutableStateOf(true)
 
     /** Index 0 is the built-in default ("no profile") and is never stored. */
@@ -83,7 +92,7 @@ class AppState(private val store: Store) {
     var start by mutableStateOf(420)
     var end by mutableStateOf(930)
     var pauseTotal by mutableStateOf(profile.pause)
-    var pauses by mutableStateOf(listOf(Pause()))
+    var pauses by mutableStateOf(listOf(Pause(minutes = 30)))
     var weekDone by mutableStateOf(0)
     var chart by mutableStateOf(false)
     var countdown by mutableStateOf(false)
@@ -118,13 +127,15 @@ class AppState(private val store: Store) {
     }
 
     fun open(target: Screen) {
-        if (screen != Screen.PROFILE && screen != Screen.SETTINGS) previous = screen
+        keypad.close()
+        if (screen.ordinal <= Screen.SUM.ordinal) previous = screen
         screen = target
         refresh()
     }
 
     fun back() {
-        screen = previous
+        keypad.close()
+        screen = if (screen == Screen.ACCENT) Screen.SETTINGS else previous
     }
 
     fun toggleLive() {
@@ -150,9 +161,14 @@ class AppState(private val store: Store) {
         store.theme = value.name
     }
 
-    fun choose(value: Accent) {
-        accent = value
-        store.accent = value.name
+    fun choose(value: Accent, dark: Boolean) {
+        if (dark) {
+            darkAccent = value
+            store.darkAccent = value.encode()
+        } else {
+            lightAccent = value
+            store.lightAccent = value.encode()
+        }
     }
 
     fun select(index: Int) {

@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,41 +30,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ps_elektronik.duracalc.core.clock
-import io.github.ps_elektronik.duracalc.core.parseClock
+import io.github.ps_elektronik.duracalc.R
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 
-private val FieldShape = RoundedCornerShape(12.dp)
+internal val FieldShape = RoundedCornerShape(12.dp)
 private val CardShape = RoundedCornerShape(16.dp)
 private val PillShape = RoundedCornerShape(22.dp)
 
@@ -82,12 +89,14 @@ fun Label(
     ),
 )
 
-/** Runs [action] after leaving the current input field, so a half-typed value is applied first. */
+/** Runs [action] after leaving the current input field and closing the keypad. */
 @Composable
 internal fun leaving(action: () -> Unit): () -> Unit {
     val focus = LocalFocusManager.current
+    val keypad = LocalKeypad.current
     return {
         focus.clearFocus()
+        keypad.close()
         action()
     }
 }
@@ -147,141 +156,16 @@ fun <T> Segments(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> 
     }
 }
 
-/**
- * Input that shows its value and starts empty when tapped, so digits can be typed right away.
- * Leaving it empty keeps the previous value.
- */
-@Composable
-private fun EntryField(
-    label: String,
-    shown: String,
-    modifier: Modifier,
-    size: Int,
-    last: Boolean,
-    keyboard: KeyboardType,
-    clean: (String) -> String,
-    complete: (String) -> Boolean,
-    invalid: (String) -> Boolean,
-    commitWhileTyping: Boolean,
-    commit: (String) -> Unit,
-) {
-    val p = LocalPalette.current
-    val focus = LocalFocusManager.current
-    var focused by remember { mutableStateOf(false) }
-    var typed by remember { mutableStateOf(TextFieldValue("")) }
-    val style = TextStyle(
-        color = p.text, fontSize = size.sp, fontWeight = FontWeight.SemiBold,
-        textAlign = TextAlign.Center, fontFeatureSettings = "tnum",
-    )
-    fun leave() {
-        if (last || !focus.moveFocus(FocusDirection.Next)) focus.clearFocus()
-    }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (label.isNotEmpty()) Label(label, size = 14, color = p.muted)
-        BasicTextField(
-            value = if (focused) typed else TextFieldValue(shown),
-            onValueChange = { value ->
-                if (focused) {
-                    val before = typed.text
-                    val text = clean(value.text)
-                    typed = TextFieldValue(text, TextRange(text.length))
-                    if (text != before && text.isNotEmpty()) {
-                        if (complete(text)) {
-                            commit(text)
-                            leave()
-                        } else if (commitWhileTyping) commit(text)
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = label }
-                .onFocusChanged {
-                    if (it.isFocused && !focused) {
-                        typed = TextFieldValue("")
-                        focused = true
-                    } else if (!it.isFocused && focused) {
-                        focused = false
-                        if (typed.text.isNotEmpty()) commit(typed.text)
-                    }
-                },
-            textStyle = style,
-            singleLine = true,
-            cursorBrush = SolidColor(p.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (last) ImeAction.Done else ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { leave() }, onDone = { focus.clearFocus() }),
-            decorationBox = { inner ->
-                val line = if (focused && invalid(typed.text)) p.warnText else if (focused) p.accent else p.border
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .background(p.surface, FieldShape)
-                        .border(if (focused) 2.dp else 1.5.dp, line, FieldShape)
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (focused && typed.text.isEmpty()) {
-                        BasicText(shown, style = style.copy(color = p.muted, fontWeight = FontWeight.Normal))
-                    }
-                    inner()
-                }
-            },
-        )
-    }
-}
-
-/** Clock time or duration as hh:mm. Typing 0730 or 730 gives 07:30 and moves on to the next field. */
-@Composable
-fun ClockField(label: String, value: Int, modifier: Modifier = Modifier, size: Int = 20, last: Boolean = false, onChange: (Int) -> Unit) =
-    EntryField(
-        label = label, shown = clock(value), modifier = modifier, size = size, last = last, keyboard = KeyboardType.Number,
-        clean = { raw ->
-            val d = raw.filter { it in '0'..'9' }.take(4)
-            if (d.length > 2) d.take(2) + ":" + d.drop(2) else d
-        },
-        complete = { text ->
-            val d = text.filter { it != ':' }
-            parseClock(d) != null && (d.length == 4 || d.length == 3 && d.take(2).toInt() > 23)
-        },
-        invalid = { text -> text.length == 5 && parseClock(text) == null },
-        commitWhileTyping = false,
-        commit = { text -> parseClock(text)?.let(onChange) },
-    )
-
-@Composable
-fun NumberField(label: String, value: Int, modifier: Modifier = Modifier, max: Int = 9999, size: Int = 20, last: Boolean = false, onChange: (Int) -> Unit) =
-    EntryField(
-        label = label, shown = value.toString(), modifier = modifier, size = size, last = last, keyboard = KeyboardType.Number,
-        clean = { raw -> raw.filter { it in '0'..'9' }.take(max.toString().length) },
-        complete = { false },
-        invalid = { text -> (text.toIntOrNull() ?: 0) > max },
-        commitWhileTyping = true,
-        commit = { text -> text.toIntOrNull()?.let { onChange(it.coerceIn(0, max)) } },
-    )
-
-/** Hours with decimals, for example 38,5. */
-@Composable
-fun HoursField(label: String, value: String, modifier: Modifier = Modifier, last: Boolean = false, parse: (String) -> Int?, onChange: (Int) -> Unit) =
-    EntryField(
-        label = label, shown = value, modifier = modifier, size = 20, last = last, keyboard = KeyboardType.Decimal,
-        clean = { raw -> raw.filter { it in '0'..'9' || it == ',' || it == '.' || it == ':' }.take(6) },
-        complete = { false },
-        invalid = { text -> text.isNotEmpty() && parse(text) == null },
-        commitWhileTyping = false,
-        commit = { text -> parse(text)?.let(onChange) },
-    )
-
 @Composable
 fun NameField(label: String, value: String, onChange: (String) -> Unit) {
     val p = LocalPalette.current
     val focus = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label(label, size = 14, color = p.muted)
+    val keypad = LocalKeypad.current
+    Column {
         BasicTextField(
             value = value,
             onValueChange = { onChange(it.take(20)) },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.onFocusChanged { if (it.isFocused) keypad.close() },
             textStyle = TextStyle(color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             singleLine = true,
             cursorBrush = SolidColor(p.accent),
@@ -336,18 +220,22 @@ fun DateField(label: String, value: LocalDate, modifier: Modifier = Modifier, on
 }
 
 @Composable
-fun Result(value: String, detail: String, size: Int) {
+fun Result(value: String, detail: String, size: Int, extra: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier
+            .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
             .fillMaxWidth()
             .background(p.resultBackground, shape)
             .border(1.5.dp, p.accent, shape)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 13.dp),
     ) {
         Label(value, size = size, weight = FontWeight.SemiBold, color = p.resultText)
-        Label(detail, size = 17, color = p.resultMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(detail, Modifier.weight(1f), size = 17, color = p.resultMuted)
+            extra()
+        }
     }
 }
 
@@ -355,15 +243,14 @@ fun Result(value: String, detail: String, size: Int) {
 fun Warning(lines: List<String>) {
     if (lines.isEmpty()) return
     val p = LocalPalette.current
-    Label(
-        lines.joinToString("\n"),
+    Column(
         Modifier
             .fillMaxWidth()
             .background(p.warnBackground, FieldShape)
             .border(1.5.dp, p.warnBorder, FieldShape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        size = 15, color = p.warnText,
-    )
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { lines.forEach { Label(it, size = 15, color = p.warnText) } }
 }
 
 @Composable
@@ -412,20 +299,81 @@ fun ActionButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SquareButton(icon: Int?, text: String, description: String, filled: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
+fun DeleteButton(description: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(48.dp, 54.dp)
+            .size(44.dp, 54.dp)
             .clip(FieldShape)
-            .background(if (filled) p.accent else Color.Transparent)
-            .border(1.5.dp, if (icon == null) p.accent else Color.Transparent, FieldShape)
             .clickable(role = Role.Button, onClick = leaving(onClick))
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) Icon(icon, p.muted)
-        else Label(text, size = 24, weight = FontWeight.SemiBold, color = if (filled) p.onAccent else p.accent)
+    ) { Icon(R.drawable.ic_close, LocalPalette.current.muted) }
+}
+
+/** Heading with an info button that unfolds an explanation. */
+@Composable
+fun Question(text: String, info: String) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    val description = stringResource(R.string.explain, text)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(text, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.SemiBold)
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) { Icon(R.drawable.ic_info, p.accent) }
+        }
+        if (open) Label(info, Modifier.fillMaxWidth().background(p.tip, FieldShape).padding(horizontal = 14.dp, vertical = 12.dp), size = 15)
+    }
+}
+
+/** Slider with a colored track. */
+@Composable
+fun ColorSlider(text: String, value: Int, max: Int, track: List<Color>, onChange: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val change by rememberUpdatedState(onChange)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label(text, size = 15, weight = FontWeight.SemiBold)
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .semantics {
+                    contentDescription = text
+                    progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..max.toFloat())
+                    setProgress { target ->
+                        change(target.roundToInt().coerceIn(0, max))
+                        true
+                    }
+                }
+                .pointerInput(max) {
+                    fun at(x: Float) = change((x / size.width * max).roundToInt().coerceIn(0, max))
+                    detectTapGestures { at(it.x) }
+                }
+                .pointerInput(max) {
+                    fun at(x: Float) = change((x / size.width * max).roundToInt().coerceIn(0, max))
+                    detectHorizontalDragGestures { position, _ ->
+                        position.consume()
+                        at(position.position.x)
+                    }
+                },
+        ) {
+            val radius = 13.dp.toPx()
+            val bar = 14.dp.toPx()
+            val y = size.height / 2
+            drawRoundRect(
+                brush = Brush.horizontalGradient(track),
+                topLeft = Offset(0f, y - bar / 2), size = Size(size.width, bar), cornerRadius = CornerRadius(bar / 2),
+            )
+            val x = radius + (size.width - 2 * radius) * value / max
+            drawCircle(p.text, radius, Offset(x, y))
+            drawCircle(p.accent, radius - 3.dp.toPx(), Offset(x, y))
+        }
     }
 }
 
