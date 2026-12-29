@@ -1,6 +1,5 @@
 package io.github.ps_elektronik.duracalc.ui
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,7 +44,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,9 +61,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ps_elektronik.duracalc.R
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 
 internal val FieldShape = RoundedCornerShape(12.dp)
@@ -106,16 +101,9 @@ fun Icon(id: Int, color: Color, modifier: Modifier = Modifier) =
     Image(painterResource(id), contentDescription = null, modifier = modifier.size(24.dp), colorFilter = ColorFilter.tint(color))
 
 @Composable
-fun Heading(text: String, action: String? = null, active: Boolean = false, onAction: () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Label(text, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.SemiBold)
-        if (action != null) Pill(action, active, onClick = onAction)
-    }
-}
+fun Heading(text: String) = Label(
+    text, Modifier.fillMaxWidth().padding(top = 10.dp).semantics { heading() }, weight = FontWeight.SemiBold,
+)
 
 @Composable
 fun Pill(text: String, active: Boolean, outlined: Boolean = true, onClick: () -> Unit) {
@@ -183,39 +171,6 @@ fun NameField(label: String, value: String, onChange: (String) -> Unit) {
                 ) { inner() }
             },
         )
-    }
-}
-
-@Composable
-fun DateField(label: String, value: LocalDate, modifier: Modifier = Modifier, onChange: (LocalDate) -> Unit) {
-    val p = LocalPalette.current
-    val context = LocalContext.current
-    val theme = if (p.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-    val pick = leaving {
-        DatePickerDialog(
-            context, theme,
-            { _, year, month, day -> onChange(LocalDate.of(year, month + 1, day)) },
-            value.year, value.monthValue - 1, value.dayOfMonth,
-        ).show()
-    }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label(label, size = 14, color = p.muted)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 54.dp)
-                .clip(FieldShape)
-                .background(p.surface)
-                .border(1.5.dp, p.border, FieldShape)
-                .clickable(onClickLabel = label, role = Role.Button, onClick = pick)
-                .padding(horizontal = 6.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Label(
-                value.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
-                size = 18, weight = FontWeight.SemiBold, align = TextAlign.Center,
-            )
-        }
     }
 }
 

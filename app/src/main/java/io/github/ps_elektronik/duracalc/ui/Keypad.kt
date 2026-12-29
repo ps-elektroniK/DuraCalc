@@ -1,9 +1,11 @@
 package io.github.ps_elektronik.duracalc.ui
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,15 +41,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.ps_elektronik.duracalc.AppState
 import io.github.ps_elektronik.duracalc.R
+import io.github.ps_elektronik.duracalc.core.CalcInput
+import io.github.ps_elektronik.duracalc.core.CalcUnit
 import io.github.ps_elektronik.duracalc.core.EntryKind
-import io.github.ps_elektronik.duracalc.core.SumInput
-import io.github.ps_elektronik.duracalc.core.SumUnit
 import io.github.ps_elektronik.duracalc.core.clock
 import io.github.ps_elektronik.duracalc.core.entryComplete
 import io.github.ps_elektronik.duracalc.core.entryValue
 import java.text.DecimalFormatSymbols
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 
 /** What the keypad needs to know about an input field. */
@@ -200,6 +208,7 @@ fun HoursField(id: String, label: String, value: Int, modifier: Modifier = Modif
 
 private enum class KeyStyle { PLAIN, OUTLINE, FILLED }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Key(
     text: String,
@@ -208,6 +217,7 @@ private fun Key(
     description: String? = null,
     icon: Int? = null,
     size: Int = 21,
+    onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -223,15 +233,17 @@ private fun Key(
     }
     Box(
         modifier
-            .height(50.dp)
+            .height(48.dp)
             .clip(KeyShape)
             .background(background)
             .border(1.5.dp, if (style == KeyStyle.OUTLINE) p.accent else Color.Transparent, KeyShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(role = Role.Button, onLongClick = onHold, onClick = onClick)
             .semantics { if (description != null) contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, color) else Label(text, size = size, weight = FontWeight.SemiBold, color = color, align = TextAlign.Center)
+        // A dot shows that the key offers more when held.
+        if (onHold != null) Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(color, CircleShape))
     }
 }
 
@@ -285,36 +297,68 @@ fun EntryKeypad(state: KeypadState) {
     }
 }
 
-/** Keypad for calculations such as 30 h + 20 min. */
+/** Keypad for calculations with moments and durations. Holding the days key offers longer units. */
 @Composable
-fun SumKeypad(input: SumInput, onChange: (SumInput) -> Unit) {
-    val unit = if (input.needsUnit) KeyStyle.FILLED else KeyStyle.OUTLINE
+fun CalcKeypad(state: AppState) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val zone = ZoneId.systemDefault()
+    val input = state.calc
+    val style = if (input.needsUnit) KeyStyle.FILLED else KeyStyle.OUTLINE
+    fun set(value: CalcInput) {
+        state.moreUnits = false
+        state.calc = value
+    }
+    fun pickDate() {
+        val today = LocalDate.now()
+        val theme = if (p.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        DatePickerDialog(
+            context, theme,
+            { _, year, month, day -> state.insertDate(LocalDate.of(year, month + 1, day)) },
+            today.year, today.monthValue - 1, today.dayOfMonth,
+        ).show()
+    }
     KeyRows {
         KeyRow {
             val m = Modifier.weight(1f)
-            Key(stringResource(R.string.unit_days), m, unit, size = 17) { onChange(input.unit(SumUnit.DAYS)) }
-            Key("h", m, unit) { onChange(input.unit(SumUnit.HOURS)) }
-            Key("min", m, unit, size = 17) { onChange(input.unit(SumUnit.MINUTES)) }
-            Key("", m, icon = R.drawable.ic_erase, description = stringResource(R.string.erase)) { onChange(input.erase()) }
+            if (state.moreUnits) {
+                Key(stringResource(R.string.unit_weeks), m, KeyStyle.FILLED, size = 15) { set(input.unit(CalcUnit.WEEKS, zone)) }
+                Key(stringResource(R.string.unit_months), m, KeyStyle.FILLED, size = 15) { set(input.unit(CalcUnit.MONTHS, zone)) }
+                Key(stringResource(R.string.unit_years), m, KeyStyle.FILLED, size = 15) { set(input.unit(CalcUnit.YEARS, zone)) }
+                Key("", m, icon = R.drawable.ic_close, description = stringResource(R.string.close)) { state.moreUnits = false }
+            } else {
+                Key(stringResource(R.string.now), m, KeyStyle.OUTLINE, size = 18) { state.insertNow() }
+                Key(stringResource(R.string.date), m, KeyStyle.OUTLINE, size = 18) { pickDate() }
+            }
         }
         KeyRow {
             val m = Modifier.weight(1f)
-            for (c in "789") Key(c.toString(), m) { onChange(input.key(c)) }
-            Key("+", m, KeyStyle.FILLED, description = stringResource(R.string.add)) { onChange(input.sign(false)) }
+            Key(
+                stringResource(R.string.unit_days), m, style, size = 17,
+                description = stringResource(R.string.days_key), onHold = { state.moreUnits = true },
+            ) { set(input.unit(CalcUnit.DAYS, zone)) }
+            Key("h", m, style) { set(input.unit(CalcUnit.HOURS, zone)) }
+            Key("min", m, style, size = 17) { set(input.unit(CalcUnit.MINUTES, zone)) }
+            Key("", m, icon = R.drawable.ic_erase, description = stringResource(R.string.erase)) { set(input.erase()) }
         }
         KeyRow {
             val m = Modifier.weight(1f)
-            for (c in "456") Key(c.toString(), m) { onChange(input.key(c)) }
-            Key(MINUS, m, KeyStyle.FILLED, description = stringResource(R.string.subtract)) { onChange(input.sign(true)) }
+            for (c in "789") Key(c.toString(), m) { set(input.key(c)) }
+            Key("+", m, KeyStyle.FILLED, description = stringResource(R.string.add)) { set(input.sign(false)) }
         }
         KeyRow {
             val m = Modifier.weight(1f)
-            for (c in "123") Key(c.toString(), m) { onChange(input.key(c)) }
-            Key("C", m, description = stringResource(R.string.clear)) { onChange(SumInput()) }
+            for (c in "456") Key(c.toString(), m) { set(input.key(c)) }
+            Key(MINUS, m, KeyStyle.FILLED, description = stringResource(R.string.subtract)) { set(input.sign(true)) }
         }
         KeyRow {
-            Key("0", Modifier.weight(3.15f)) { onChange(input.key('0')) }
-            Key(decimalSeparator().toString(), Modifier.weight(1f)) { onChange(input.key('.')) }
+            val m = Modifier.weight(1f)
+            for (c in "123") Key(c.toString(), m) { set(input.key(c)) }
+            Key("C", m, description = stringResource(R.string.clear)) { set(CalcInput()) }
+        }
+        KeyRow {
+            Key("0", Modifier.weight(3.15f)) { set(input.key('0')) }
+            Key(decimalSeparator().toString(), Modifier.weight(1f)) { set(input.key('.')) }
         }
     }
 }

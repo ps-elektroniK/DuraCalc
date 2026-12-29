@@ -5,10 +5,8 @@ A time calculator for Android: no ads, no permissions, no internet access.
 
 ## Features
 
-- **Moment:** start plus or minus a duration gives time and date.
+- **Time calculator:** combine now, dates and durations, for example `Now + 14 h 35 min` or `Date − Now`.
 - **Work time:** end of work or time worked, with automatic and manual breaks, time frames, daily or weekly targets and saved profiles.
-- **Countdown:** distance between two moments.
-- **Sum:** add and subtract times, also as decimal hours.
 
 Only profiles and settings are stored, on the device only. Warnings refer to German working time law and are not legal advice. Requires Android 10 or later. Finished versions are available under [Releases](../../releases).
 
@@ -22,16 +20,18 @@ Every push to `main` builds a test version (see Actions). A tag such as `v0.0.2`
 
 The calculation rules are in `app/src/main/java/.../core`, independent of Android, with tests in `app/src/test`.
 
+## How it was made
+
+Idea, requirements and testing by ps-elektroniK. Most of the code was written by Claude, an AI by Anthropic.
+
 ## License
 
 [GPL-3.0](LICENSE)
 
 ## Deutsch
 
-- **Zeitpunkt:** Start plus oder minus Dauer ergibt Uhrzeit und Datum.
+- **Zeitrechner:** Jetzt, Daten und Dauern verrechnen, z. B. `Jetzt + 14 h 35 min` oder `Datum − Jetzt`.
 - **Arbeitszeit:** Feierabend oder geleistete Arbeitszeit, mit automatischen und manuellen Pausen, Rahmen- und Kernzeit, Tages- oder Wochensoll und speicherbaren Profilen.
-- **Countdown:** Abstand zwischen zwei Zeitpunkten in Tagen, Wochen, Monaten und Jahren.
-- **Summe:** Zeiten addieren und abziehen, auch als Dezimalstunden.
 
 Gespeichert werden nur Profile und Einstellungen, ausschließlich auf dem Gerät. Die Warnungen beziehen sich auf deutsches Arbeitszeitrecht und sind keine Rechtsberatung.
 

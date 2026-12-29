@@ -4,23 +4,25 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ps_elektronik.duracalc.core.CalcInput
+import io.github.ps_elektronik.duracalc.core.CalcMoment
 import io.github.ps_elektronik.duracalc.core.Deduct
 import io.github.ps_elektronik.duracalc.core.Mode
 import io.github.ps_elektronik.duracalc.core.Pause
 import io.github.ps_elektronik.duracalc.core.PauseInput
 import io.github.ps_elektronik.duracalc.core.Profile
 import io.github.ps_elektronik.duracalc.core.ProfileCodec
-import io.github.ps_elektronik.duracalc.core.SumInput
 import io.github.ps_elektronik.duracalc.ui.Accent
 import io.github.ps_elektronik.duracalc.ui.DARK_ACCENTS
 import io.github.ps_elektronik.duracalc.ui.KeypadState
 import io.github.ps_elektronik.duracalc.ui.LIGHT_ACCENTS
 import io.github.ps_elektronik.duracalc.ui.ThemeMode
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
-enum class Screen { MOMENT, WORK, COUNTDOWN, SUM, PROFILE, SETTINGS, ACCENT }
+enum class Screen { CALC, WORK, PROFILE, SETTINGS, ACCENT, ABOUT, LICENSE, COMPONENTS }
 
 /** Persists profiles and settings only. Calculator inputs are intentionally not stored. */
 class Store(context: Context) {
@@ -52,9 +54,9 @@ class AppState(private val store: Store) {
     var now: ZonedDateTime by mutableStateOf(ZonedDateTime.now())
         private set
 
-    var screen by mutableStateOf(Screen.MOMENT)
+    var screen by mutableStateOf(Screen.CALC)
         private set
-    private var previous = Screen.MOMENT
+    private var previous = Screen.CALC
 
     var theme by mutableStateOf(ThemeMode.values().firstOrNull { it.name == store.theme } ?: ThemeMode.SYSTEM)
         private set
@@ -63,23 +65,9 @@ class AppState(private val store: Store) {
     var darkAccent by mutableStateOf(Accent.decode(store.darkAccent) ?: DARK_ACCENTS.first().second)
         private set
 
-    // Moment and countdown share the starting point.
-    var live by mutableStateOf(false)
-        private set
-    private var fixedDate: LocalDate by mutableStateOf(LocalDate.now())
-    private var fixedTime: Int by mutableStateOf(minuteOf(LocalTime.now()))
-    val fromDate: LocalDate get() = if (live) now.toLocalDate() else fixedDate
-    val fromTime: Int get() = if (live) minuteOf(now.toLocalTime()) else fixedTime
-
-    var negative by mutableStateOf(false)
-    var days by mutableStateOf(0)
-    var hours by mutableStateOf(0)
-    var minutes by mutableStateOf(0)
-
-    var toDate: LocalDate by mutableStateOf(LocalDate.of(LocalDate.now().year + 1, 1, 1))
-    var toTime by mutableStateOf(0)
-
-    var sum by mutableStateOf(SumInput())
+    var calc by mutableStateOf(CalcInput())
+    /** Shows weeks, months and years on the keypad. */
+    var moreUnits by mutableStateOf(false)
     var withDays by mutableStateOf(true)
 
     /** Index 0 is the built-in default ("no profile") and is never stored. */
@@ -120,7 +108,7 @@ class AppState(private val store: Store) {
     val nowMinute: Int get() = minuteOf(now.toLocalTime())
 
     val needsClock: Boolean
-        get() = visible && (live && (screen == Screen.MOMENT || screen == Screen.COUNTDOWN) || countdown && screen == Screen.WORK)
+        get() = visible && countdown && screen == Screen.WORK
 
     fun refresh() {
         now = ZonedDateTime.now()
@@ -128,27 +116,30 @@ class AppState(private val store: Store) {
 
     fun open(target: Screen) {
         keypad.close()
-        if (screen.ordinal <= Screen.SUM.ordinal) previous = screen
+        if (screen.ordinal <= Screen.WORK.ordinal) previous = screen
         screen = target
         refresh()
     }
 
     fun back() {
         keypad.close()
-        screen = if (screen == Screen.ACCENT) Screen.SETTINGS else previous
+        screen = when (screen) {
+            Screen.ACCENT, Screen.ABOUT -> Screen.SETTINGS
+            Screen.LICENSE, Screen.COMPONENTS -> Screen.ABOUT
+            else -> previous
+        }
     }
 
-    fun toggleLive() {
+    fun insertNow() {
         refresh()
-        fixedDate = now.toLocalDate()
-        fixedTime = minuteOf(now.toLocalTime())
-        live = !live
+        moreUnits = false
+        calc = calc.moment(CalcMoment(now.toLocalDate(), nowMinute), ZoneId.systemDefault())
     }
 
-    fun setFrom(date: LocalDate = fromDate, time: Int = fromTime) {
-        fixedDate = date
-        fixedTime = time
-        live = false
+    /** Inserts a date at midnight; its time can be typed afterwards. */
+    fun insertDate(date: LocalDate) {
+        moreUnits = false
+        calc = calc.moment(CalcMoment(date, 0, ""), ZoneId.systemDefault())
     }
 
     fun toggleCountdown() {

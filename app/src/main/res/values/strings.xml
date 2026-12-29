@@ -1,33 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">DuraCalc</string>
-    <string name="tab_moment">Moment</string>
     <string name="tab_work">Work time</string>
-    <string name="tab_countdown">Countdown</string>
-    <string name="tab_sum">Sum</string>
     <string name="settings">Settings</string>
     <string name="profile">Edit profile</string>
     <string name="done">Done</string>
     <string name="now">Now</string>
-    <string name="start">Start</string>
-    <string name="duration">Duration</string>
     <string name="date">Date</string>
-    <string name="time">Time</string>
     <string name="add">Add</string>
     <string name="subtract">Subtract</string>
     <string name="unit_days">Days</string>
     <string name="unit_hours">Hours</string>
-    <string name="unit_minutes">Minutes</string>
     <string name="from">From</string>
     <string name="to">To</string>
     <string name="years_months">Years and months</string>
-    <string name="weeks">Weeks</string>
     <string name="weeks_value">%1$s w %2$d d</string>
-    <string name="only_hours">Hours only</string>
     <string name="only_minutes">Minutes only</string>
-    <string name="ago">%1$s ago</string>
     <string name="with_days">With days</string>
-    <string name="days_short">%1$d d %2$s</string>
+    <string name="days_short">%1$s d %2$s</string>
     <string name="no_profile">No profile</string>
     <string name="new_profile">New</string>
     <string name="edit_profile">Edit</string>
@@ -107,14 +97,14 @@
     <string name="accent_green">Green</string>
     <string name="accent_lilac">Lilac</string>
     <string name="about">About DuraCalc</string>
-    <string name="about_text">No ads, no permissions, no internet access. Profiles and settings stay on this device.\n\nWarnings refer to German working time law. They are not legal advice.\n\nOpen source under GPL-3.0:\ngithub.com/ps-elektroniK/DuraCalc</string>
+    <string name="about_text">DuraCalc calculates with times, dates, durations and working hours.</string>
     <string name="version">Version %1$s</string>
     <string name="next">Next</string>
     <string name="erase">Delete last digit</string>
     <string name="clear">Clear</string>
     <string name="explain">Explanation: %1$s</string>
     <string name="hint_unit">Which unit? Tap days, h or min.</string>
-    <string name="hint_example">For example: 30 h + 20 min</string>
+    <string name="hint_example">For example: Now + 14 h 35 min</string>
     <string name="breaks_auto_long">Automatic breaks</string>
     <string name="breaks_manual_long">Manual breaks</string>
     <string name="delete_break">Delete break</string>
@@ -166,16 +156,53 @@
     <string name="contrast_good">Easy to read.</string>
     <string name="contrast_dark">Hard to read. Choose a brighter color.</string>
     <string name="contrast_light">Hard to read. Choose a darker color.</string>
+    <string name="tab_calc">Time calculator</string>
+    <string name="unit_weeks">Weeks</string>
+    <string name="unit_months">Months</string>
+    <string name="unit_years">Years</string>
+    <string name="close">Close</string>
+    <string name="days_key">Days, hold for weeks, months and years</string>
+    <string name="hint_unit_short">Which unit?</string>
+    <string name="hint_time">Type a time such as 1800, or continue with + or −.</string>
+    <string name="error_add_moments">Two dates cannot be added. Use − to get the time between them.</string>
+    <string name="error_subtract_moment">A date can only be subtracted from another date.</string>
+    <string name="error_needs_sign">Tap + or − first.</string>
+    <string name="error_needs_unit">Choose a unit first: days, h or min.</string>
+    <string name="error_needs_number">Type a number first.</string>
+    <string name="error_needs_moment">Months and years differ in length. Start with “Now” or a date.</string>
+    <string name="error_whole_only">Months and years only work as whole numbers.</string>
+    <string name="error_no_such_time">There is no such time.</string>
+    <string name="info">Information</string>
+    <string name="slogan">Calculating with time. Nothing else.</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_text">No ads, no permissions, no internet access. Profiles and settings stay on your device and are deleted when you uninstall the app.</string>
+    <string name="work_note">Note on working hours</string>
+    <string name="work_note_text">The remarks refer to German working time law. They are not legal advice and come without guarantee. Collective or employment contracts may differ.</string>
+    <string name="made_by">How it was made</string>
+    <string name="made_by_text">Idea, requirements and testing: ps-elektroniK.\nMost of the code was written by Claude, an AI by Anthropic.</string>
+    <string name="contribute">Contribute</string>
+    <string name="contribute_text">Found a bug or have an idea? DuraCalc is open source, everyone can take part. The links open in your browser.</string>
+    <string name="source_code">Source code on GitHub</string>
+    <string name="report_issue">Report a bug</string>
+    <string name="license">License</string>
+    <string name="license_text">Copyright © 2026 ps-elektroniK\nGNU General Public License, version 3 (GPL-3.0). There is no warranty, to the extent permitted by law.</string>
+    <string name="show_license">Show license text</string>
+    <string name="components">Third-party components</string>
+    <string name="components_text">DuraCalc uses these components under the Apache License 2.0:\n\n• Jetpack Compose and AndroidX\n\u0020\u0020\u0020© The Android Open Source Project\n• Kotlin and kotlinx.coroutines\n\u0020\u0020\u0020© JetBrains s.r.o. and contributors</string>
     <plurals name="days">
         <item quantity="one">%1$s day</item>
         <item quantity="other">%1$s days</item>
     </plurals>
+    <plurals name="weeks">
+        <item quantity="one">%1$s week</item>
+        <item quantity="other">%1$s weeks</item>
+    </plurals>
     <plurals name="months">
-        <item quantity="one">%1$d month</item>
-        <item quantity="other">%1$d months</item>
+        <item quantity="one">%1$s month</item>
+        <item quantity="other">%1$s months</item>
     </plurals>
     <plurals name="years">
-        <item quantity="one">%1$d year</item>
-        <item quantity="other">%1$d years</item>
+        <item quantity="one">%1$s year</item>
+        <item quantity="other">%1$s years</item>
     </plurals>
 </resources>

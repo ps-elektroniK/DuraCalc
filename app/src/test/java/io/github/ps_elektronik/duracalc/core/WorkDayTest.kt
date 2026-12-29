@@ -154,22 +154,4 @@ class WorkDayTest {
         assertTrue(!entryComplete(EntryKind.CLOCK, "160")); assertTrue(entryComplete(EntryKind.CLOCK, "1600"))
         assertNull(clock("2575")); assertEquals(2310, entryValue(EntryKind.HOURS, "38,5"))
     }
-
-    private fun sum(keys: String): SumInput = keys.fold(SumInput()) { s, k ->
-        when (k) {
-            'T' -> s.unit(SumUnit.DAYS); 'h' -> s.unit(SumUnit.HOURS); 'm' -> s.unit(SumUnit.MINUTES)
-            '+' -> s.sign(false); '-' -> s.sign(true); '<' -> s.erase(); else -> s.key(k)
-        }
-    }
-
-    @Test fun sumInput() {
-        assertEquals(1820L, sum("30h+20m").total)
-        assertEquals(-1090L, sum("5h50m-1T").total)
-        assertEquals(90L, sum("1.5h").total)
-        assertEquals(-120L, sum("-2h").total)
-        assertEquals(60L, sum("1h+30").total); assertTrue(sum("1h+30").needsUnit)
-        assertEquals(sum("3"), sum("3+h<")); assertEquals(SumInput(), sum("3h<<"))
-        assertEquals(sum("1h-"), sum("1h+-")); assertEquals(sum("5h"), sum("05h"))
-        assertEquals(SumInput(), sum("<h"))
-    }
 }

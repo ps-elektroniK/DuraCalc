@@ -70,10 +70,11 @@ fun DuraCalcApp(state: AppState, onTheme: (Boolean) -> Unit) {
 private fun Frame(state: AppState) {
     val p = LocalPalette.current
     val screen = state.screen
-    val sub = screen.ordinal > Screen.SUM.ordinal
+    val sub = screen.ordinal > Screen.WORK.ordinal
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(enabled = sub) { state.back() }
     BackHandler(enabled = state.keypad.active != null) { state.keypad.close() }
+    BackHandler(enabled = state.moreUnits && screen == Screen.CALC) { state.moreUnits = false }
 
     Column(
         Modifier.fillMaxSize().background(p.background).safeDrawingPadding(),
@@ -102,27 +103,26 @@ private fun Frame(state: AppState) {
         key(screen, state.selected) {
             Column(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth()) {
                 when (screen) {
-                    Screen.MOMENT -> MomentScreen(state)
+                    Screen.CALC -> CalcScreen(state)
                     Screen.WORK -> WorkScreen(state)
-                    Screen.COUNTDOWN -> CountdownScreen(state)
-                    Screen.SUM -> SumScreen(state)
                     Screen.PROFILE -> ProfileScreen(state)
                     Screen.SETTINGS -> SettingsScreen(state)
                     Screen.ACCENT -> AccentScreen(state)
+                    Screen.ABOUT -> AboutScreen(state)
+                    Screen.LICENSE -> LicenseScreen()
+                    Screen.COMPONENTS -> ComponentsScreen()
                 }
             }
         }
         val entering = state.keypad.active != null
         if (entering) EntryKeypad(state.keypad)
-        else if (screen == Screen.SUM) SumKeypad(state.sum) { state.sum = it }
+        else if (screen == Screen.CALC) CalcKeypad(state)
         if (!typing && !entering && !sub) {
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(p.line))
             Row(Modifier.fillMaxWidth().background(p.surface)) {
                 val item = Modifier.weight(1f)
-                NavItem(R.drawable.ic_moment, stringResource(R.string.tab_moment), screen == Screen.MOMENT, item) { state.open(Screen.MOMENT) }
+                NavItem(R.drawable.ic_calc, stringResource(R.string.tab_calc), screen == Screen.CALC, item) { state.open(Screen.CALC) }
                 NavItem(R.drawable.ic_work, stringResource(R.string.tab_work), screen == Screen.WORK, item) { state.open(Screen.WORK) }
-                NavItem(R.drawable.ic_countdown, stringResource(R.string.tab_countdown), screen == Screen.COUNTDOWN, item) { state.open(Screen.COUNTDOWN) }
-                NavItem(R.drawable.ic_sum, stringResource(R.string.tab_sum), screen == Screen.SUM, item) { state.open(Screen.SUM) }
             }
         }
     }
@@ -141,11 +141,12 @@ fun ColumnScope.Body(content: @Composable ColumnScope.() -> Unit) = Column(
 )
 
 private fun title(screen: Screen): Int = when (screen) {
-    Screen.MOMENT -> R.string.tab_moment
+    Screen.CALC -> R.string.tab_calc
     Screen.WORK -> R.string.tab_work
-    Screen.COUNTDOWN -> R.string.tab_countdown
-    Screen.SUM -> R.string.tab_sum
     Screen.PROFILE -> R.string.profile
     Screen.SETTINGS -> R.string.settings
     Screen.ACCENT -> R.string.accent
+    Screen.ABOUT -> R.string.about
+    Screen.LICENSE -> R.string.license
+    Screen.COMPONENTS -> R.string.components
 }
