@@ -359,7 +359,8 @@ fun Values(rows: List<Pair<String, String>>, clickLabel: String? = null, onClick
     }
 }
 
-data class Slice(val label: String, val value: String, val amount: Int, val color: Color)
+/** With an [edge], the slice gets an outline, so dark colors stay visible on black. */
+data class Slice(val label: String, val value: String, val amount: Int, val color: Color, val edge: Color = color)
 
 @Composable
 fun Donut(slices: List<Slice>, clickLabel: String, onClick: () -> Unit) {
@@ -382,22 +383,25 @@ fun Donut(slices: List<Slice>, clickLabel: String, onClick: () -> Unit) {
             var angle = -90f
             slices.forEach {
                 val sweep = 360f * it.amount / total
-                drawArc(
-                    color = it.color,
-                    startAngle = angle + gap / 2,
-                    sweepAngle = (sweep - gap).coerceAtLeast(1f),
+                fun arc(color: Color, inset: Float, stroke: Float) = drawArc(
+                    color = color,
+                    startAngle = angle + gap / 2 + inset,
+                    sweepAngle = (sweep - gap - 2 * inset).coerceAtLeast(if (inset > 0) 0.5f else 1f),
                     useCenter = false,
                     topLeft = Offset(width / 2, width / 2),
                     size = Size(size.width - width, size.height - width),
-                    style = Stroke(width),
+                    style = Stroke(stroke),
                 )
+                arc(it.edge, 0f, width)
+                if (it.edge != it.color) arc(it.color, 2.2f, width - 4.dp.toPx())
                 angle += sweep
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             slices.forEach {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Box(Modifier.padding(top = 3.dp).size(13.dp).background(it.color, RoundedCornerShape(3.dp)))
+                    val shape = RoundedCornerShape(3.dp)
+                    Box(Modifier.padding(top = 3.dp).size(13.dp).background(it.color, shape).border(2.dp, it.edge, shape))
                     Column {
                         Label(it.label, size = 14, color = p.muted)
                         Label(it.value, weight = FontWeight.SemiBold)

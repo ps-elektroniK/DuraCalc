@@ -12,17 +12,20 @@ import io.github.ps_elektronik.duracalc.core.Pause
 import io.github.ps_elektronik.duracalc.core.PauseInput
 import io.github.ps_elektronik.duracalc.core.Profile
 import io.github.ps_elektronik.duracalc.core.ProfileCodec
+import io.github.ps_elektronik.duracalc.core.TimeEntry
 import io.github.ps_elektronik.duracalc.ui.Accent
 import io.github.ps_elektronik.duracalc.ui.DARK_ACCENTS
 import io.github.ps_elektronik.duracalc.ui.KeypadState
 import io.github.ps_elektronik.duracalc.ui.LIGHT_ACCENTS
 import io.github.ps_elektronik.duracalc.ui.ThemeMode
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
-enum class Screen { CALC, WORK, PROFILE, SETTINGS, ACCENT, ABOUT, LICENSE, COMPONENTS }
+enum class Screen { CALC, WORK, PROFILE, SETTINGS, ACCENT, ABOUT, LICENSE, COMPONENTS, INTRO }
 
 /** Persists profiles and settings only. Calculator inputs are intentionally not stored. */
 class Store(context: Context) {
@@ -43,6 +46,12 @@ class Store(context: Context) {
     var darkAccent: String
         get() = prefs.getString("accentDark", "").orEmpty()
         set(value) = prefs.edit().putString("accentDark", value).apply()
+    var clockChange: Boolean
+        get() = prefs.getBoolean("clockChange", true)
+        set(value) = prefs.edit().putBoolean("clockChange", value).apply()
+    var introSeen: Boolean
+        get() = prefs.getBoolean("introSeen", false)
+        set(value) = prefs.edit().putBoolean("introSeen", value).apply()
 }
 
 /** Holds everything the screens show. Lives as long as the activity. */
@@ -54,8 +63,11 @@ class AppState(private val store: Store) {
     var now: ZonedDateTime by mutableStateOf(ZonedDateTime.now())
         private set
 
-    var screen by mutableStateOf(Screen.CALC)
+    /** The introduction opens by itself until it was finished or skipped once. */
+    var screen by mutableStateOf(if (store.introSeen) Screen.CALC else Screen.INTRO)
         private set
+    var slide by mutableStateOf(0)
+    private var introFromSettings = false
     private var previous = Screen.CALC
 
     var theme by mutableStateOf(ThemeMode.values().firstOrNull { it.name == store.theme } ?: ThemeMode.SYSTEM)
@@ -69,6 +81,18 @@ class AppState(private val store: Store) {
     /** Shows weeks, months and years on the keypad. */
     var moreUnits by mutableStateOf(false)
     var withDays by mutableStateOf(true)
+
+    /** True if calculations follow the change between winter and summer time. */
+    var clockChange by mutableStateOf(store.clockChange)
+        private set
+
+    /** With a fixed offset, every day has exactly 24 hours. */
+    val zone: ZoneId get() = if (clockChange) ZoneId.systemDefault() else ZoneOffset.UTC
+
+    // Panels that replace the keypad: first the month to pick a day from, then the time of that day.
+    var month by mutableStateOf<YearMonth?>(null)
+    var time by mutableStateOf<TimeEntry?>(null)
+    var monthList by mutableStateOf(false)
 
     /** Index 0 is the built-in default ("no profile") and is never stored. */
     var profiles by mutableStateOf(listOf(Profile()) + store.profiles)
@@ -116,6 +140,7 @@ class AppState(private val store: Store) {
 
     fun open(target: Screen) {
         keypad.close()
+        closePanels()
         if (screen.ordinal <= Screen.WORK.ordinal) previous = screen
         screen = target
         refresh()
@@ -126,6 +151,10 @@ class AppState(private val store: Store) {
         screen = when (screen) {
             Screen.ACCENT, Screen.ABOUT -> Screen.SETTINGS
             Screen.LICENSE, Screen.COMPONENTS -> Screen.ABOUT
+            Screen.INTRO -> {
+                store.introSeen = true
+                if (introFromSettings) Screen.SETTINGS else Screen.CALC
+            }
             else -> previous
         }
     }
@@ -133,13 +162,49 @@ class AppState(private val store: Store) {
     fun insertNow() {
         refresh()
         moreUnits = false
-        calc = calc.moment(CalcMoment(now.toLocalDate(), nowMinute), ZoneId.systemDefault())
+        calc = calc.moment(CalcMoment(now.toLocalDate(), nowMinute), zone)
     }
 
-    /** Inserts a date at midnight; its time can be typed afterwards. */
-    fun insertDate(date: LocalDate) {
+    /** Opens the calendar, unless a date makes no sense at this point. */
+    fun startDate() {
         moreUnits = false
-        calc = calc.moment(CalcMoment(date, 0, ""), ZoneId.systemDefault())
+        calc = calc.checkMoment(zone)
+        if (calc.error == null) month = YearMonth.now()
+    }
+
+    fun pickDay(date: LocalDate) {
+        month = null
+        time = TimeEntry(date)
+    }
+
+    fun changeDate() {
+        month = time?.let { YearMonth.from(it.date) }
+        time = null
+    }
+
+    /** Inserts the picked date; without a [minute] it counts from midnight. */
+    fun finishDate(minute: Int?) {
+        val date = time?.date ?: return
+        time = null
+        calc = calc.moment(CalcMoment(date, minute), zone)
+    }
+
+    fun closePanels() {
+        month = null
+        time = null
+        monthList = false
+        moreUnits = false
+    }
+
+    fun showIntro() {
+        slide = 0
+        introFromSettings = true
+        open(Screen.INTRO)
+    }
+
+    fun followClockChange(value: Boolean) {
+        clockChange = value
+        store.clockChange = value
     }
 
     fun toggleCountdown() {

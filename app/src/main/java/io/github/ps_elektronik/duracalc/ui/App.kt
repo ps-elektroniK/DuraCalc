@@ -72,9 +72,11 @@ private fun Frame(state: AppState) {
     val screen = state.screen
     val sub = screen.ordinal > Screen.WORK.ordinal
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    BackHandler(enabled = sub) { state.back() }
+    val intro = screen == Screen.INTRO
+    val panel = screen == Screen.CALC && (state.month != null || state.time != null || state.monthList)
+    BackHandler(enabled = sub) { if (intro && state.slide > 0) state.slide-- else state.back() }
     BackHandler(enabled = state.keypad.active != null) { state.keypad.close() }
-    BackHandler(enabled = state.moreUnits && screen == Screen.CALC) { state.moreUnits = false }
+    BackHandler(enabled = panel || state.moreUnits && screen == Screen.CALC) { state.closePanels() }
 
     Column(
         Modifier.fillMaxSize().background(p.background).safeDrawingPadding(),
@@ -86,7 +88,7 @@ private fun Frame(state: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Label(stringResource(title(screen)), Modifier.weight(1f).semantics { heading() }, size = 22, weight = FontWeight.SemiBold)
-            if (sub) Pill(stringResource(R.string.done), active = true, onClick = state::back)
+            if (sub) Pill(stringResource(if (intro) R.string.skip else R.string.done), active = true, onClick = state::back)
             else {
                 val description = stringResource(R.string.settings)
                 Box(
@@ -111,13 +113,17 @@ private fun Frame(state: AppState) {
                     Screen.ABOUT -> AboutScreen(state)
                     Screen.LICENSE -> LicenseScreen()
                     Screen.COMPONENTS -> ComponentsScreen()
+                    Screen.INTRO -> IntroScreen(state)
                 }
             }
         }
         val entering = state.keypad.active != null
-        if (entering) EntryKeypad(state.keypad)
-        else if (screen == Screen.CALC) CalcKeypad(state)
-        if (!typing && !entering && !sub) {
+        when {
+            entering -> EntryKeypad(state.keypad)
+            intro -> IntroBar(state)
+            screen == Screen.CALC -> CalcPanel(state)
+        }
+        if (!typing && !entering && !sub && !panel) {
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(p.line))
             Row(Modifier.fillMaxWidth().background(p.surface)) {
                 val item = Modifier.weight(1f)
@@ -125,6 +131,19 @@ private fun Frame(state: AppState) {
                 NavItem(R.drawable.ic_work, stringResource(R.string.tab_work), screen == Screen.WORK, item) { state.open(Screen.WORK) }
             }
         }
+    }
+}
+
+/** The keypad, or whatever currently takes its place. */
+@Composable
+private fun CalcPanel(state: AppState) {
+    val month = state.month
+    val time = state.time
+    when {
+        month != null -> CalendarPanel(state, month)
+        time != null -> TimeKeypad(state, time)
+        state.monthList -> MonthPanel(state, monthsOf(state.calc.evaluate(state.zone)))
+        else -> CalcKeypad(state)
     }
 }
 
@@ -149,4 +168,5 @@ private fun title(screen: Screen): Int = when (screen) {
     Screen.ABOUT -> R.string.about
     Screen.LICENSE -> R.string.license
     Screen.COMPONENTS -> R.string.components
+    Screen.INTRO -> R.string.intro
 }

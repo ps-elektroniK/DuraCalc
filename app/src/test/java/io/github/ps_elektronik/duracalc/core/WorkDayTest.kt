@@ -14,8 +14,8 @@ class WorkDayTest {
     private fun timed(from: Int, to: Int) = Pause(true, from, to)
     private fun loose(min: Int) = Pause(false, minutes = min)
     private val open = Profile(frame = false)
-    private val std = Profile()
-    private val night = Profile(frameFrom = t(21), frameTo = t(7), pause = 45)
+    private val std = Profile(frame = true)
+    private val night = Profile(frame = true, frameFrom = t(21), frameTo = t(7), pause = 45)
 
     @Test fun legalBreakStartsAboveSixHours() {
         assertEquals(360, evaluate(open, 0, t(6), auto(0), 480).credited)
@@ -49,8 +49,10 @@ class WorkDayTest {
 
     @Test fun frameIsRespected() {
         assertEquals(t(14, 30), findEnd(std, t(5, 30), auto(30), 480).end)
-        assertEquals(EndResult(t(22, 30), false, 90), findEnd(std, t(14), auto(30), 480))
-        assertEquals(EndResult(t(30, 30), false, 480), findEnd(std, t(22), auto(30), 480))
+        assertEquals(EndResult(t(21), false, 90), findEnd(std, t(14), auto(30), 480))
+        assertEquals(EndResult(t(22), false, 480, possible = false), findEnd(std, t(22), auto(30), 480))
+        // Without a profile there is no frame.
+        assertEquals(EndResult(t(30, 30), true), findEnd(Profile(), t(22), auto(30), 480))
         val r = evaluate(std, t(5, 30), t(16, 30), auto(30), 480)
         assertEquals(listOf(30, 45, 585, 615), listOf(r.outside, r.pause, r.credited, r.work))
     }

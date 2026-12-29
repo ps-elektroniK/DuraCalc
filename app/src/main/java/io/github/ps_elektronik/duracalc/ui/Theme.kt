@@ -66,6 +66,7 @@ data class Palette(
     val chartShort: Color,
     val chartAdded: Color,
     val chartOutside: Color,
+    val chartOutsideEdge: Color,
 )
 
 /** Black or white, whichever is easier to read on [color]. */
@@ -95,7 +96,8 @@ fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
     chartBreak = Color(0xFF6A7975),
     chartShort = Color(0xFFFF6257),
     chartAdded = Color(0xFFFFC65C),
-    chartOutside = Color(0xFFE9EFED),
+    chartOutside = Color(0xFF8E1414),
+    chartOutsideEdge = Color(0xFFF08A82),
 ) else Palette(
     dark = false,
     background = Color(0xFFEDF1F0),
@@ -119,7 +121,8 @@ fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
     chartBreak = Color(0xFF6F8783),
     chartShort = Color(0xFFB3261E),
     chartAdded = Color(0xFFE8A317),
-    chartOutside = Color(0xFFB4D0E2),
+    chartOutside = Color(0xFF7A1010),
+    chartOutsideEdge = Color(0xFF7A1010),
 )
 
 val LocalPalette = staticCompositionLocalOf { palette(false, LIGHT_ACCENTS.first().second.color) }

@@ -74,10 +74,18 @@ fun ColumnScope.WorkScreen(state: AppState) {
     val day = evaluate(p, start, end, input, target)
     val limitAt = if (found != null) remember(p, start, input, target) { findLimit(p, start, input, target) } else null
 
-    if (found != null) {
+    val possible = found?.possible != false
+    if (!possible) Result("--:--", stringResource(R.string.start_outside), 56)
+    else if (found != null) {
         val left = remaining(start, end, state.nowMinute)
         val parts = listOfNotNull(
-            stringResource(if (end >= DAY) R.string.next_day else R.string.mode_end),
+            stringResource(
+                when {
+                    !found.fits -> R.string.frame_end
+                    end >= DAY -> R.string.next_day
+                    else -> R.string.mode_end
+                },
+            ),
             if (state.countdown) stringResource(if (left >= 0) R.string.left else R.string.since, duration(left)) else null,
         )
         Result(clock(end), parts.joinToString(", "), 56)
@@ -108,16 +116,18 @@ fun ColumnScope.WorkScreen(state: AppState) {
 
         Warning(warnings(p, start, end, day, found))
 
-        val toggle = { state.chart = !state.chart }
-        if (state.chart) Donut(slices(day), stringResource(R.string.show_values), toggle)
-        else Values(values(state, p, target, end, day, found, limitAt), stringResource(R.string.show_chart), toggle)
+        if (possible) {
+            val toggle = { state.chart = !state.chart }
+            if (state.chart) Donut(slices(day), stringResource(R.string.show_values), toggle)
+            else Values(values(state, p, target, end, day, found, limitAt), stringResource(R.string.show_chart), toggle)
 
-        val options = buildList {
-            add("chart" to stringResource(if (state.chart) R.string.show_values else R.string.show_chart))
-            if (found != null) add("left" to stringResource(R.string.rest_from_now))
-        }
-        Segments(options, if (state.countdown && found != null) "left" else null) {
-            if (it == "chart") toggle() else state.toggleCountdown()
+            val options = buildList {
+                add("chart" to stringResource(if (state.chart) R.string.show_values else R.string.show_chart))
+                if (found != null) add("left" to stringResource(R.string.rest_from_now))
+            }
+            Segments(options, if (state.countdown && found != null) "left" else null) {
+                if (it == "chart") toggle() else state.toggleCountdown()
+            }
         }
 
         ActionButton(stringResource(if (state.adjust) R.string.hide_adjust else R.string.just_today)) { state.adjust = !state.adjust }
@@ -190,8 +200,12 @@ private fun warnings(p: Profile, start: Int, end: Int, day: DayResult, found: En
         stringResource(R.string.warn_limit, duration(day.work)) + " " +
             if (p.limit == 600) stringResource(R.string.reason_limit_legal) else stringResource(R.string.reason_limit_custom, short(p.limit)),
     )
-    if (found != null && !found.fits) add(stringResource(R.string.warn_frame, clock(p.frameTo), duration(found.missing)))
-    if (p.core) {
+    val frame = clock(p.frameFrom) + "–" + clock(p.frameTo)
+    val possible = found?.possible != false
+    if (!possible) add(stringResource(R.string.warn_start_outside, frame, clock(start)))
+    else if (found != null && !found.fits) add(stringResource(R.string.warn_frame, clock(p.frameTo), short(found.missing)))
+    if (day.outside > 0) add(stringResource(R.string.warn_outside, short(day.outside), frame))
+    if (p.core && possible) {
         val coreEnd = if (p.coreTo <= p.coreFrom) p.coreTo + DAY else p.coreTo
         if (start > p.coreFrom || end < coreEnd) add(stringResource(R.string.warn_core, clock(p.coreFrom), clock(p.coreTo)))
     }
@@ -211,7 +225,7 @@ private fun slices(day: DayResult): List<Slice> {
             short(entered), entered, if (tooShort) c.chartShort else c.chartBreak,
         ),
         Slice(stringResource(R.string.break_added), short(day.pause - entered), day.pause - entered, c.chartAdded),
-        Slice(stringResource(R.string.outside_frame), short(day.outside), day.outside, c.chartOutside),
+        Slice(stringResource(R.string.outside_frame), short(day.outside), day.outside, c.chartOutside, c.chartOutsideEdge),
     ).filter { it.amount > 0 }
 }
 

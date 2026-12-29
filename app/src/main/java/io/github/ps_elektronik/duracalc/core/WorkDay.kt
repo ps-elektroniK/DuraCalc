@@ -41,7 +41,7 @@ data class Profile(
     val shortManual: Short = Short.ENTERED,
     val deduct: Deduct = Deduct.INSIDE,
     val limit: Int = 600,
-    val frame: Boolean = true,
+    val frame: Boolean = false,
     val frameFrom: Int = 360,
     val frameTo: Int = 1260,
     val outsideCounts: Boolean = true,
@@ -75,7 +75,7 @@ data class DayResult(
     val threshold: Int,
 )
 
-data class EndResult(val end: Int, val fits: Boolean, val missing: Int = 0)
+data class EndResult(val end: Int, val fits: Boolean, val missing: Int = 0, val possible: Boolean = true)
 
 /** Spreads weekly minutes evenly over Monday to Friday; the first days take the remainder. */
 fun distribute(week: Int): List<Int> =
@@ -165,19 +165,17 @@ fun evaluate(p: Profile, start: Int, end: Int, input: PauseInput, target: Int): 
 /** Longest wait for the frame to open that still counts as the same working day. */
 private const val MAX_WAIT = 240
 
-/** First minute at which [target] is reached. If the frame closes earlier, it is ignored and [EndResult.missing] is set. */
+/**
+ * First minute at which [target] is reached. Only time inside the frame counts, so the day ends with the frame
+ * at the latest; [EndResult.missing] is what is left then. Without any countable time, it is not [EndResult.possible].
+ */
 fun findEnd(p: Profile, start: Int, input: PauseInput, target: Int): EndResult {
     val last = start + 2 * DAY
     val frame = if (p.frame) windows(p.frameFrom, p.frameTo).first { it.last > start } else null
-    val reachable = frame == null || frame.first - start <= MAX_WAIT
+    if (frame != null && frame.first - start > MAX_WAIT) return EndResult(start, false, target, possible = false)
     val close = if (frame == null) last else min(last, frame.last)
-    if (reachable) {
-        for (e in start..close) if (evaluate(p, start, e, input, target).credited >= target) return EndResult(e, true)
-    }
-    val open = p.copy(frame = false)
-    val end = (start..last).firstOrNull { evaluate(open, start, it, input, target).credited >= target } ?: last
-    val got = if (reachable) evaluate(p, start, close, input, target).credited else 0
-    return EndResult(end, false, target - got)
+    for (e in start..close) if (evaluate(p, start, e, input, target).credited >= target) return EndResult(e, true)
+    return EndResult(close, false, target - evaluate(p, start, close, input, target).credited)
 }
 
 /** Clock time at which the daily limit is reached, or null if there is no limit. */

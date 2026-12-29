@@ -2,9 +2,11 @@ package io.github.ps_elektronik.duracalc.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,15 +37,19 @@ import io.github.ps_elektronik.duracalc.core.CalcMoment
 import io.github.ps_elektronik.duracalc.core.CalcPart
 import io.github.ps_elektronik.duracalc.core.CalcResult
 import io.github.ps_elektronik.duracalc.core.CalcUnit
+import io.github.ps_elektronik.duracalc.core.ClockChange
 import io.github.ps_elektronik.duracalc.core.DAY
+import io.github.ps_elektronik.duracalc.core.MonthDays
 import io.github.ps_elektronik.duracalc.core.Span
 import io.github.ps_elektronik.duracalc.core.clock
 import io.github.ps_elektronik.duracalc.core.duration
+import io.github.ps_elektronik.duracalc.core.monthDays
 import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
-import java.time.ZoneId
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import kotlin.math.abs
 
 internal const val MINUS = "\u2212"
@@ -58,12 +64,15 @@ private fun whole(value: Long): String = NumberFormat.getIntegerInstance().forma
 
 private fun two(value: Int) = value.toString().padStart(2, '0')
 
-/** 17:45 28.12.26; other centuries are written out. */
-private fun momentText(moment: CalcMoment): String {
-    val year = moment.date.year
-    val short = if (year in 2000..2099) two(year % 100) else year.toString()
-    return clock(moment.minute) + " " + two(moment.date.dayOfMonth) + "." + two(moment.date.monthValue) + "." + short
+/** 28.12.26; other centuries are written out. */
+private fun dateText(date: LocalDate): String {
+    val year = if (date.year in 2000..2099) two(date.year % 100) else date.year.toString()
+    return two(date.dayOfMonth) + "." + two(date.monthValue) + "." + year
 }
+
+/** 17:45 28.12.26, or only the date. */
+private fun momentText(moment: CalcMoment): String =
+    listOfNotNull(moment.minute?.let { clock(it) }, dateText(moment.date)).joinToString(" ")
 
 @Composable
 private fun partText(part: CalcPart): String {
@@ -159,32 +168,82 @@ private fun message(error: CalcError): Int = when (error) {
     CalcError.NEEDS_NUMBER -> R.string.error_needs_number
     CalcError.NEEDS_MOMENT -> R.string.error_needs_moment
     CalcError.WHOLE_ONLY -> R.string.error_whole_only
-    CalcError.NO_SUCH_TIME -> R.string.error_no_such_time
 }
 
 @Composable
 fun ColumnScope.CalcScreen(state: AppState) {
     val p = LocalPalette.current
     val input = state.calc
-    val result = input.evaluate(ZoneId.systemDefault())
+    val result = input.evaluate(state.zone)
     CalcResultTile(state, result)
     Body {
-        CalcLine(input)
+        val months = monthsOf(result)
+        Column {
+            CalcLine(input)
+            if (months.isNotEmpty() && input.error == null && !input.needsUnit) MonthLine(months) { state.monthList = true }
+        }
         val error = input.error
         val hint = when {
             error != null -> message(error)
             input.needsUnit -> if (state.moreUnits) R.string.hint_unit_short else R.string.hint_unit
             input.terms.isEmpty() -> R.string.hint_example
-            input.needsTime -> R.string.hint_time
             else -> null
         }
         if (hint != null) Label(
             stringResource(hint), Modifier.fillMaxWidth(), size = 15,
             color = if (error != null || input.needsUnit) p.pending else p.muted, align = TextAlign.End,
         )
+        clockChangeText(result)?.let { Warning(listOf(it)) }
         val span = (result as? CalcResult.Length)?.span
         if (span != null) SpanValues(span)
     }
+}
+
+internal fun monthsOf(result: CalcResult?): List<MonthDays> {
+    val pair = when (result) {
+        is CalcResult.At -> result.months
+        is CalcResult.Length -> result.months
+        null -> null
+    }
+    return if (pair == null) emptyList() else monthDays(pair.first, pair.second)
+}
+
+/** Shows how many days were used for every month, for example (Dec 12) + Jan 31 + (Feb 3) days. */
+@Composable
+private fun MonthLine(months: List<MonthDays>, onClick: () -> Unit) {
+    val name = DateTimeFormatter.ofPattern("LLL", Locale.getDefault())
+    val text = if (months.size > 5) stringResource(R.string.show_months)
+    else stringResource(
+        R.string.months_line,
+        months.joinToString(" + ") {
+            val part = it.month.format(name).trimEnd('.') + " " + it.days
+            if (it.partial) "($part)" else part
+        },
+    )
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(FieldShape).clickable(role = Role.Button, onClick = onClick).padding(top = 6.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) { Label("$text \u203A", size = 15, weight = FontWeight.SemiBold, color = LocalPalette.current.accent, align = TextAlign.End) }
+}
+
+/** Explains a result that is shifted because the clocks change; null if they do not matter. */
+@Composable
+private fun clockChangeText(result: CalcResult?): String? {
+    val change: ClockChange = when (result) {
+        is CalcResult.At -> result.change
+        is CalcResult.Length -> result.change
+        null -> null
+    } ?: return null
+    val size = abs(change.shift).let { if (it % 60 == 0) "${it / 60} h" else "$it min" }
+    val date = change.date
+    val what = if (date == null) stringResource(R.string.clocks_between)
+    else stringResource(if (change.forward) R.string.clocks_forward else R.string.clocks_back, dateText(date), size)
+    val effect = if (result is CalcResult.At) {
+        val shown = result.time.toLocalDateTime()
+        val plain = shown.minusMinutes(change.shift.toLong())
+        stringResource(R.string.clocks_instead, clock(shown.hour * 60 + shown.minute), clock(plain.hour * 60 + plain.minute))
+    } else stringResource(if (change.forward) R.string.clocks_less else R.string.clocks_more, size)
+    return "$what $effect"
 }
 
 @Composable
@@ -209,6 +268,13 @@ fun ColumnScope.SettingsScreen(state: AppState) = Body {
     Segments(ThemeMode.values().map { it to stringResource(it.label) }, state.theme) { state.choose(it) }
     Heading(stringResource(R.string.accent))
     ActionButton(stringResource(R.string.choose_accent)) { state.open(Screen.ACCENT) }
+    Question(stringResource(R.string.clock_change), stringResource(R.string.info_clock_change))
+    Segments(
+        listOf(true to stringResource(R.string.breaks_auto), false to stringResource(R.string.off)),
+        state.clockChange,
+    ) { state.followClockChange(it) }
+    Heading(stringResource(R.string.help))
+    ActionButton(stringResource(R.string.show_intro)) { state.showIntro() }
     Heading(stringResource(R.string.info))
     ActionButton(stringResource(R.string.about)) { state.open(Screen.ABOUT) }
 }

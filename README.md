@@ -5,7 +5,7 @@ A time calculator for Android: no ads, no permissions, no internet access.
 
 ## Features
 
-- **Time calculator:** combine now, dates and durations, for example `Now + 14 h 35 min` or `Date − Now`.
+- **Time calculator:** combine now, dates and durations, for example `Now + 14 h 35 min` or `Date − Now`. Shows the days used for every month and points out clock changes.
 - **Work time:** end of work or time worked, with automatic and manual breaks, time frames, daily or weekly targets and saved profiles.
 
 Only profiles and settings are stored, on the device only. Warnings refer to German working time law and are not legal advice. Requires Android 10 or later. Finished versions are available under [Releases](../../releases).
@@ -16,7 +16,7 @@ JDK 17 and the Android SDK are required:
 
     ./gradlew testDebugUnitTest assembleDebug
 
-Every push to `main` builds a test version (see Actions). A tag such as `v0.0.2` creates a signed release. This needs two repository secrets: `KEYSTORE_BASE64` (keystore with the key alias `duracalc`, base64 encoded) and `KEYSTORE_PASSWORD`.
+Every push to `main` builds a test version (see Actions). A tag such as `v0.0.4` creates a signed release. This needs two repository secrets: `KEYSTORE_BASE64` (keystore with the key alias `duracalc`, base64 encoded) and `KEYSTORE_PASSWORD`.
 
 The calculation rules are in `app/src/main/java/.../core`, independent of Android, with tests in `app/src/test`.
 
@@ -30,7 +30,7 @@ Idea, requirements and testing by ps-elektroniK. Most of the code was written by
 
 ## Deutsch
 
-- **Zeitrechner:** Jetzt, Daten und Dauern verrechnen, z. B. `Jetzt + 14 h 35 min` oder `Datum − Jetzt`.
+- **Zeitrechner:** Jetzt, Daten und Dauern verrechnen, z. B. `Jetzt + 14 h 35 min` oder `Datum − Jetzt`. Zeigt die verrechneten Tage je Monat und weist auf die Zeitumstellung hin.
 - **Arbeitszeit:** Feierabend oder geleistete Arbeitszeit, mit automatischen und manuellen Pausen, Rahmen- und Kernzeit, Tages- oder Wochensoll und speicherbaren Profilen.
 
 Gespeichert werden nur Profile und Einstellungen, ausschließlich auf dem Gerät. Die Warnungen beziehen sich auf deutsches Arbeitszeitrecht und sind keine Rechtsberatung.

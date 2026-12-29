@@ -10,7 +10,7 @@ import org.junit.Test
 class CalcTest {
     private val zone = ZoneId.of("Europe/Berlin")
     private fun now(y: Int, m: Int, d: Int, h: Int = 0, min: Int = 0) = CalcMoment(LocalDate.of(y, m, d), h * 60 + min)
-    private fun date(y: Int, m: Int, d: Int) = CalcMoment(LocalDate.of(y, m, d), 0, "")
+    private fun date(y: Int, m: Int, d: Int) = CalcMoment(LocalDate.of(y, m, d))
     private val today = now(2026, 12, 28, 17, 45)
 
     /** Strings are typed key by key: T W M Y are units, < erases; moments are inserted. */
@@ -50,7 +50,7 @@ class CalcTest {
     }
 
     @Test fun momentMinusMoment() {
-        val result = calc(date(2027, 12, 24), "1800-", today).evaluate(zone) as CalcResult.Length
+        val result = calc(now(2027, 12, 24, 18), "-", today).evaluate(zone) as CalcResult.Length
         assertEquals(519855L, result.total)
         assertEquals(listOf(361L, 15L), listOf(result.span!!.days, result.span!!.restMinutes.toLong()))
         assertEquals(-518775L, length(calc(today, "-", date(2027, 12, 24))))
@@ -59,16 +59,57 @@ class CalcTest {
     }
 
     @Test fun timeOfDate() {
-        val day = date(2027, 1, 1)
-        assertEquals("2027-01-01T00:00", at(calc(day)))
-        assertEquals("2027-01-01T18:00", at(calc(day, "18")))
-        assertEquals("2027-01-01T07:30", at(calc(day, "730")))
-        assertEquals("2027-01-01T07:30", at(calc(day, "0730")))
-        assertEquals("2027-01-01T00:00", at(calc(day, "18<<")))
-        assertEquals(CalcError.NO_SUCH_TIME, calc(day, "187").error)
-        assertEquals(CalcError.NO_SUCH_TIME, calc(day, "2575").error)
-        assertEquals(CalcError.NEEDS_SIGN, calc(day, "18001").error)
-        assertEquals(CalcInput(), calc(day, "<"))
+        fun typed(digits: String) = digits.fold(TimeEntry(LocalDate.of(2027, 1, 1))) { t, c -> t.key(c) }
+        assertEquals(listOf(null, 1080, 1080, 450, 450), listOf("", "18", "1800", "730", "0730").map { typed(it).minute })
+        assertEquals(listOf("--:--", "1:--", "18:--", "18:3-", "07:30"), listOf("", "1", "18", "183", "730").map { typed(it).text })
+        assertTrue(typed("187").invalid); assertEquals("18", typed("187").typed)
+        assertEquals("18", typed("1800").erase().erase().typed)
+        assertEquals("2027-01-01T00:00", at(calc(date(2027, 1, 1))))
+        assertEquals(CalcError.NEEDS_SIGN, calc(date(2027, 1, 1), "1").error)
+        assertEquals(CalcInput(), calc(date(2027, 1, 1), "<"))
+    }
+
+    @Test fun clockChangeIsReported() {
+        fun change(input: CalcInput) = input.evaluate(zone).let { (it as? CalcResult.At)?.change ?: (it as? CalcResult.Length)?.change }
+        val spring = now(2027, 3, 27, 18)
+        change(calc(spring, "+24h"))!!.let { assertEquals(listOf(60, true, LocalDate.of(2027, 3, 28)), listOf(it.shift, it.forward, it.date)) }
+        change(calc(now(2027, 3, 28, 18), "-24h"))!!.let { assertEquals(listOf(-60, true), listOf(it.shift, it.forward)) }
+        change(calc(now(2027, 10, 30, 18), "+24h"))!!.let { assertEquals(listOf(-60, false, LocalDate.of(2027, 10, 31)), listOf(it.shift, it.forward, it.date)) }
+        change(calc(now(2027, 3, 28, 18), "-", spring))!!.let { assertEquals(listOf(60, true), listOf(it.shift, it.forward)) }
+        change(calc(spring, "-", now(2027, 3, 28, 18)))!!.let { assertEquals(listOf(60, true), listOf(it.shift, it.forward)) }
+        assertNull(change(calc(spring, "+1T"))); assertNull(change(calc(today, "+14h")))
+        assertEquals("2027-03-28T06:00", at(calc("5h+", now(2027, 3, 28))))
+        // Several changes in between: the date is not named.
+        assertNull(change(calc(now(2028, 6, 1), "-", now(2026, 12, 1)))!!.date)
+        // Switched off: every day has 24 hours.
+        val off = java.time.ZoneOffset.UTC
+        val plain = calc(spring, "+24h").evaluate(off) as CalcResult.At
+        assertEquals("2027-03-28T18:00", plain.time.toLocalDateTime().toString()); assertNull(plain.change)
+        assertEquals(1440L, (calc(now(2027, 3, 28, 18), "-", spring).evaluate(off) as CalcResult.Length).total)
+    }
+
+    @Test fun daysPerMonth() {
+        fun months(input: CalcInput): String {
+            val pair = input.evaluate(zone).let { (it as? CalcResult.At)?.months ?: (it as? CalcResult.Length)?.months } ?: return "-"
+            return monthDays(pair.first, pair.second).joinToString(" ") { if (it.partial) "(${it.days})" else "${it.days}" }
+        }
+        assertEquals("(12) 31 29 (12)", months(calc(date(2028, 3, 12), "-", date(2027, 12, 19))))
+        assertEquals("(12) 31 29 (12)", months(calc(date(2027, 12, 19), "-", date(2028, 3, 12))))
+        assertEquals("(12) 31 29 (19)", months(calc(date(2027, 12, 19), "+3M")))
+        assertEquals("28", months(calc(date(2027, 1, 31), "+1M")))
+        assertEquals("31", months(calc(date(2027, 3, 31), "-1M")))
+        assertEquals("(2) 31 28", months(calc(date(2027, 3, 1), "-", now(2026, 12, 29, 17, 45))))
+        assertEquals("", months(calc(date(2027, 1, 20), "-", date(2027, 1, 5))))
+        assertEquals("-", months(calc(today, "+40T")))
+        // The sum always equals the full days.
+        for (i in 0L..800L step 7) {
+            val a = date(2026, 1, 1).at(zone).plusDays(i).plusHours(i % 24)
+            for (j in 0L..500L step 11) {
+                val b = a.plusHours(j * 25)
+                val list = monthDays(a, b)
+                if (list.isNotEmpty()) assertEquals(java.time.temporal.ChronoUnit.DAYS.between(a, b), list.sumOf { it.days }.toLong())
+            }
+        }
     }
 
     @Test fun impossibleInputIsExplained() {

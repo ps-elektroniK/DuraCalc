@@ -1,6 +1,5 @@
 package io.github.ps_elektronik.duracalc.ui
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,8 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,11 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,13 +47,20 @@ import io.github.ps_elektronik.duracalc.R
 import io.github.ps_elektronik.duracalc.core.CalcInput
 import io.github.ps_elektronik.duracalc.core.CalcUnit
 import io.github.ps_elektronik.duracalc.core.EntryKind
+import io.github.ps_elektronik.duracalc.core.MonthDays
+import io.github.ps_elektronik.duracalc.core.TimeEntry
 import io.github.ps_elektronik.duracalc.core.clock
 import io.github.ps_elektronik.duracalc.core.entryComplete
 import io.github.ps_elektronik.duracalc.core.entryValue
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** What the keypad needs to know about an input field. */
@@ -208,7 +216,6 @@ fun HoursField(id: String, label: String, value: Int, modifier: Modifier = Modif
 
 private enum class KeyStyle { PLAIN, OUTLINE, FILLED }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Key(
     text: String,
@@ -217,7 +224,6 @@ private fun Key(
     description: String? = null,
     icon: Int? = null,
     size: Int = 21,
-    onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -237,13 +243,11 @@ private fun Key(
             .clip(KeyShape)
             .background(background)
             .border(1.5.dp, if (style == KeyStyle.OUTLINE) p.accent else Color.Transparent, KeyShape)
-            .combinedClickable(role = Role.Button, onLongClick = onHold, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { if (description != null) contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, color) else Label(text, size = size, weight = FontWeight.SemiBold, color = color, align = TextAlign.Center)
-        // A dot shows that the key offers more when held.
-        if (onHold != null) Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(color, CircleShape))
     }
 }
 
@@ -297,26 +301,39 @@ fun EntryKeypad(state: KeypadState) {
     }
 }
 
-/** Keypad for calculations with moments and durations. Holding the days key offers longer units. */
+/** Key for days with a separate arrow that offers longer units. Holding the key does the same. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DaysKey(modifier: Modifier, filled: Boolean, onMore: () -> Unit, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val color = if (filled) p.onAccent else p.accent
+    val more = stringResource(R.string.more_units)
+    Row(
+        modifier.height(48.dp).clip(KeyShape).background(if (filled) p.accent else Color.Transparent).border(1.5.dp, p.accent, KeyShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.weight(1f).height(48.dp)
+                .combinedClickable(role = Role.Button, onLongClickLabel = more, onLongClick = onMore, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Label(stringResource(R.string.unit_days), size = 17, weight = FontWeight.SemiBold, color = color, align = TextAlign.Center) }
+        Box(Modifier.size(1.5.dp, 48.dp).background(color))
+        Box(
+            Modifier.size(44.dp, 48.dp).clickable(role = Role.Button, onClick = onMore).semantics { contentDescription = more },
+            contentAlignment = Alignment.Center,
+        ) { Icon(R.drawable.ic_up, color) }
+    }
+}
+
+/** Keypad for calculations with moments and durations. */
 @Composable
 fun CalcKeypad(state: AppState) {
-    val p = LocalPalette.current
-    val context = LocalContext.current
-    val zone = ZoneId.systemDefault()
+    val zone = state.zone
     val input = state.calc
     val style = if (input.needsUnit) KeyStyle.FILLED else KeyStyle.OUTLINE
     fun set(value: CalcInput) {
         state.moreUnits = false
         state.calc = value
-    }
-    fun pickDate() {
-        val today = LocalDate.now()
-        val theme = if (p.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-        DatePickerDialog(
-            context, theme,
-            { _, year, month, day -> state.insertDate(LocalDate.of(year, month + 1, day)) },
-            today.year, today.monthValue - 1, today.dayOfMonth,
-        ).show()
     }
     KeyRows {
         KeyRow {
@@ -328,18 +345,15 @@ fun CalcKeypad(state: AppState) {
                 Key("", m, icon = R.drawable.ic_close, description = stringResource(R.string.close)) { state.moreUnits = false }
             } else {
                 Key(stringResource(R.string.now), m, KeyStyle.OUTLINE, size = 18) { state.insertNow() }
-                Key(stringResource(R.string.date), m, KeyStyle.OUTLINE, size = 18) { pickDate() }
+                Key(stringResource(R.string.date), m, KeyStyle.OUTLINE, size = 18) { state.startDate() }
+                Key("", m, icon = R.drawable.ic_erase, description = stringResource(R.string.erase)) { set(input.erase()) }
             }
         }
         KeyRow {
             val m = Modifier.weight(1f)
-            Key(
-                stringResource(R.string.unit_days), m, style, size = 17,
-                description = stringResource(R.string.days_key), onHold = { state.moreUnits = true },
-            ) { set(input.unit(CalcUnit.DAYS, zone)) }
+            DaysKey(m, input.needsUnit, { state.moreUnits = true }) { set(input.unit(CalcUnit.DAYS, zone)) }
             Key("h", m, style) { set(input.unit(CalcUnit.HOURS, zone)) }
             Key("min", m, style, size = 17) { set(input.unit(CalcUnit.MINUTES, zone)) }
-            Key("", m, icon = R.drawable.ic_erase, description = stringResource(R.string.erase)) { set(input.erase()) }
         }
         KeyRow {
             val m = Modifier.weight(1f)
@@ -362,3 +376,161 @@ fun CalcKeypad(state: AppState) {
         }
     }
 }
+
+/** Asks for the time after a date was picked. */
+@Composable
+fun TimeKeypad(state: AppState, entry: TimeEntry) {
+    val p = LocalPalette.current
+    val date = entry.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    val change = stringResource(R.string.change_date, date)
+    var missing by remember(entry) { mutableStateOf(false) }
+    fun set(value: TimeEntry) {
+        state.time = value
+    }
+    KeyRows {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Label(stringResource(R.string.add_time), Modifier.weight(1f).semantics { heading() }, size = 17, weight = FontWeight.SemiBold)
+            Box(
+                Modifier.heightIn(min = 44.dp).clip(KeyShape).border(1.5.dp, p.accent, KeyShape)
+                    .clickable(role = Role.Button) { state.changeDate() }
+                    .semantics { contentDescription = change }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Label("\u2039 $date", size = 15, weight = FontWeight.SemiBold, color = p.accent) }
+        }
+        Label(
+            entry.text, Modifier.fillMaxWidth(), size = 44, weight = FontWeight.SemiBold,
+            color = if (entry.typed.isEmpty()) p.muted else p.text, align = TextAlign.Center,
+        )
+        val problem = entry.invalid || missing
+        Label(
+            stringResource(
+                when {
+                    entry.invalid -> R.string.error_no_such_time
+                    missing -> R.string.error_time_missing
+                    entry.typed.isEmpty() -> R.string.hint_time
+                    else -> R.string.hint_time_ok
+                },
+            ),
+            Modifier.fillMaxWidth(), size = 15, color = if (problem) p.pending else p.muted, align = TextAlign.Center,
+        )
+        KeyRow {
+            val m = Modifier.weight(1f)
+            for (c in "123") Key(c.toString(), m) { set(entry.key(c)) }
+            Key("", m, icon = R.drawable.ic_erase, description = stringResource(R.string.erase)) { set(entry.erase()) }
+        }
+        KeyRow {
+            val m = Modifier.weight(1f)
+            for (c in "456") Key(c.toString(), m) { set(entry.key(c)) }
+            Key(stringResource(R.string.now), m, KeyStyle.OUTLINE, size = 16) {
+                val time = LocalTime.now()
+                state.finishDate(time.hour * 60 + time.minute)
+            }
+        }
+        KeyRow {
+            val m = Modifier.weight(1f)
+            for (c in "7890") Key(c.toString(), m) { set(entry.key(c)) }
+        }
+        KeyRow {
+            val m = Modifier.weight(1f)
+            Key(stringResource(R.string.without_time), m, KeyStyle.OUTLINE, size = 16) { state.finishDate(null) }
+            Key(stringResource(R.string.ok), m, KeyStyle.FILLED, size = 18) {
+                val minute = entry.minute
+                if (minute == null) missing = true else state.finishDate(minute)
+            }
+        }
+    }
+}
+
+/** Calendar that takes the place of the keypad. */
+@Composable
+fun CalendarPanel(state: AppState, month: YearMonth) {
+    val p = LocalPalette.current
+    val locale = Locale.getDefault()
+    val today = LocalDate.now()
+    val first = WeekFields.of(locale).firstDayOfWeek
+    val day = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+    KeyRows {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Turn("\u00AB", R.string.previous_year) { state.month = month.minusYears(1) }
+            Turn("\u2039", R.string.previous_month) { state.month = month.minusMonths(1) }
+            Label(
+                month.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale)), Modifier.weight(1f).semantics { heading() },
+                size = 17, weight = FontWeight.SemiBold, align = TextAlign.Center,
+            )
+            Turn("\u203A", R.string.next_month) { state.month = month.plusMonths(1) }
+            Turn("\u00BB", R.string.next_year) { state.month = month.plusYears(1) }
+        }
+        Column {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                for (i in 0L..6L) Label(
+                    first.plus(i).getDisplayName(TextStyle.SHORT_STANDALONE, locale).trimEnd('.'),
+                    Modifier.weight(1f), size = 13, weight = FontWeight.SemiBold, color = p.muted, align = TextAlign.Center,
+                )
+            }
+            val offset = (month.atDay(1).dayOfWeek.value - first.value + 7) % 7
+            for (row in 0 until (offset + month.lengthOfMonth() + 6) / 7) Row(Modifier.fillMaxWidth()) {
+                for (column in 0..6) {
+                    val number = row * 7 + column - offset + 1
+                    if (number < 1 || number > month.lengthOfMonth()) Box(Modifier.weight(1f).height(42.dp))
+                    else {
+                        val date = month.atDay(number)
+                        val description = date.format(day)
+                        Box(
+                            Modifier.weight(1f).height(42.dp).clip(KeyShape)
+                                .border(1.5.dp, if (date == today) p.accent else Color.Transparent, KeyShape)
+                                .clickable(role = Role.Button) { state.pickDay(date) }
+                                .semantics { contentDescription = description },
+                            contentAlignment = Alignment.Center,
+                        ) { Label(number.toString(), weight = FontWeight.SemiBold, color = if (date == today) p.accent else p.text) }
+                    }
+                }
+            }
+        }
+        KeyRow { Key(stringResource(R.string.cancel), Modifier.weight(1f), KeyStyle.OUTLINE, size = 16) { state.month = null } }
+    }
+}
+
+@Composable
+private fun Turn(sign: String, label: Int, onClick: () -> Unit) {
+    val description = stringResource(label)
+    Box(
+        Modifier.size(44.dp).clip(KeyShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { Label(sign, size = 24, color = LocalPalette.current.accent) }
+}
+
+/** Lists the days used for every month. Long periods are summed up by year first. */
+@Composable
+fun MonthPanel(state: AppState, months: List<MonthDays>) {
+    val p = LocalPalette.current
+    val long = months.size > 13
+    var all by remember { mutableStateOf(false) }
+    val years = months.map { it.month.year }.distinct().size > 1
+    val name = DateTimeFormatter.ofPattern(if (years) "LLLL yyyy" else "LLLL", Locale.getDefault())
+    val rows = if (long && !all) months.groupBy { it.month.year }.map { (year, list) ->
+        val days = list.sumOf { it.days }
+        Triple(year.toString(), days, days < 365)
+    } else months.map { Triple(it.month.format(name), it.days, it.partial) }
+    KeyRows {
+        Column(Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            Label(stringResource(R.string.months_title), Modifier.padding(bottom = 8.dp).semantics { heading() }, weight = FontWeight.SemiBold)
+            rows.forEach { (label, days, partial) -> MonthRow(if (partial) "($label" else label, days, if (partial) ")" else "", if (partial) p.muted else p.text) }
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(p.line))
+            MonthRow(stringResource(R.string.months_total), months.sumOf { it.days }, "", p.text, FontWeight.SemiBold)
+            Label(stringResource(R.string.months_partial), Modifier.padding(top = 6.dp), size = 14, color = p.muted)
+        }
+        KeyRow {
+            val m = Modifier.weight(1f)
+            if (long) Key(stringResource(if (all) R.string.by_year else R.string.all_months), m, KeyStyle.OUTLINE, size = 16) { all = !all }
+            Key(stringResource(R.string.close), m, KeyStyle.OUTLINE, size = 16) { state.monthList = false }
+        }
+    }
+}
+
+@Composable
+private fun MonthRow(label: String, days: Int, suffix: String, color: Color, weight: FontWeight = FontWeight.Normal) =
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.spacedBy(12.dp)) {
+        Label(label, Modifier.weight(1f), color = color, weight = weight)
+        Label(pluralStringResource(R.plurals.days, days, days.toString()) + suffix, color = color, weight = weight)
+    }
