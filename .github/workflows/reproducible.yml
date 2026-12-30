@@ -1,0 +1,45 @@
+name: Reproducible
+
+# Started by hand: builds the unsigned app twice and checks that both files are identical.
+# F-Droid only takes over the signature of this project if its own build matches.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: first
+      - uses: actions/checkout@v7
+        with:
+          path: second/copy
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Build twice
+        run: |
+          for folder in first second/copy; do
+            (cd "$folder" && chmod +x gradlew && ./gradlew --no-daemon --no-build-cache assembleRelease)
+          done
+      - name: Compare
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          sha256sum "first/$apk" "second/copy/$apk"
+          if ! cmp "first/$apk" "second/copy/$apk"; then
+            mkdir a b
+            unzip -q "first/$apk" -d a
+            unzip -q "second/copy/$apk" -d b
+            diff -rq a b || true
+            echo "::error::The two builds are different"
+            exit 1
+          fi
+          echo "Both builds are identical." >> "$GITHUB_STEP_SUMMARY"
