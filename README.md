@@ -15,7 +15,7 @@ A time calculator for Android: no ads, no permissions, no internet access.
 - **Time calculator:** combine now, dates and durations, for example `Now + 14 h 35 min`, `Date − Now` or `2 • (3 h + 30 min)`. The calculation is written line by line, and every line can be changed. Shows the days used for every month and points out clock changes.
 - **Work time:** end of work or time worked, with automatic and manual breaks, time frames, daily or weekly targets, a daily limit, an optional weekly total and saved profiles.
 
-Only profiles, settings and, if turned on, the times of the current week are stored, on the device only. Warnings refer to German working time law and are not legal advice. Requires Android 10 or later. Finished versions are available under [Releases](../../releases).
+Only profiles, settings and, if turned on, the times of the current week are stored, on the device only. Warnings refer to German working time law and are not legal advice. Requires Android 10 or later. Finished versions are available under [Releases](../../releases). [Obtainium](https://github.com/ImranR98/Obtainium) keeps the app up to date automatically: just add the address of this page there.
 
 ## Build
 
@@ -55,4 +55,4 @@ Gespeichert werden nur Profile, Einstellungen und, falls eingeschaltet, die Zeit
 
 Fehler gefunden oder eine Idee? [Hier melden](../../issues/new/choose), gern auf Deutsch.
 
-Benötigt Android 10 oder neuer. Fertige Versionen liegen unter [Releases](../../releases).
+Benötigt Android 10 oder neuer. Fertige Versionen liegen unter [Releases](../../releases). Updates bekommst du automatisch mit [Obtainium](https://github.com/ImranR98/Obtainium): dort die Adresse dieser Seite hinzufügen.

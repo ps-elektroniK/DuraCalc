@@ -1,0 +1,19 @@
+DuraCalc beantwortet Fragen rund um die Zeit: Wann ist es fertig? Wie lange ist es noch bis zum Urlaub? Wann ist Feierabend?
+
+Zeitrechner
+* Jetzt, Daten und Dauern verrechnen, zum Beispiel „Jetzt + 14 h 35 min“ oder „Datum − Jetzt“
+* Malnehmen, teilen und Klammern setzen
+* Die Rechnung steht Zeile für Zeile untereinander, jede Zeile lässt sich ändern
+* Zeigt die verrechneten Tage je Monat und weist auf die Zeitumstellung hin
+
+Arbeitszeit
+* Feierabend oder geleistete Arbeitszeit, mit automatischen oder manuellen Pausen
+* Profile mit Tages- oder Wochensoll, Rahmenzeit, Kernzeit und täglicher Höchstzeit
+* Diagramm des Arbeitstags in frei wählbaren Farben
+* Wochenberechnung auf Wunsch, wird montags automatisch gelöscht
+
+Keine Werbung, keine Berechtigungen, kein Internetzugriff. Alles bleibt auf deinem Gerät.
+
+Die Warnungen beziehen sich auf deutsches Arbeitszeitrecht und sind keine Rechtsberatung.
+
+Idee, Vorgaben und Tests: ps-elektroniK. Der Code wurde hauptsächlich von Claude geschrieben, einer KI von Anthropic.

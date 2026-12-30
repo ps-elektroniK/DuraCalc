@@ -1,0 +1,19 @@
+DuraCalc answers questions about time: When will it be finished? How long until the holidays? When does my working day end?
+
+Time calculator
+* Combine now, dates and durations, for example "Now + 14 h 35 min" or "Date − Now"
+* Multiply, divide and use brackets
+* The calculation is written line by line, and every line can be changed
+* Shows how many days were used for every month and points out clock changes
+
+Work time
+* End of work or time worked, with automatic or manual breaks
+* Profiles with daily or weekly targets, time frame, core time and daily limit
+* Chart of the working day in colors of your choice
+* Optional weekly total, deleted automatically every Monday
+
+No ads, no permissions, no internet access. Everything stays on your device.
+
+The warnings refer to German working time law and are not legal advice.
+
+Idea, requirements and testing by ps-elektroniK. Most of the code was written by Claude, an AI by Anthropic.
