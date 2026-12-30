@@ -54,11 +54,11 @@ private val SLIDES = listOf(
     ),
     Slide(
         R.string.intro_when, R.drawable.intro_when_dark, R.drawable.intro_when_light,
-        Hint(R.string.intro_now, 6f, 41.5f), Hint(R.string.intro_sign, 78f, 57.5f), Hint(R.string.intro_unit, 40f, 49.5f),
+        Hint(R.string.intro_now, 6f, 41.5f), Hint(R.string.intro_sign, 62f, 81.5f), Hint(R.string.intro_unit, 40f, 49.5f),
     ),
     Slide(
         R.string.intro_until, R.drawable.intro_until_dark, R.drawable.intro_until_light,
-        Hint(R.string.intro_date, 38f, 41.5f), Hint(R.string.intro_minus, 78f, 65.7f), Hint(R.string.intro_more, 33.5f, 49.5f),
+        Hint(R.string.intro_date, 38f, 41.5f), Hint(R.string.intro_minus, 62f, 73.5f), Hint(R.string.intro_more, 33.5f, 49.5f),
     ),
     Slide(
         R.string.intro_end, R.drawable.intro_end_dark, R.drawable.intro_end_light,
@@ -70,7 +70,7 @@ private val SLIDES = listOf(
     ),
     Slide(
         R.string.intro_help, R.drawable.intro_help_dark, R.drawable.intro_help_light,
-        Hint(R.string.intro_info, 82f, 45.5f), Hint(R.string.intro_again, 6f, 68f),
+        Hint(R.string.intro_info, 84f, 62.3f), Hint(R.string.intro_again, 6f, 84f),
     ),
 )
 
@@ -86,7 +86,7 @@ private fun turn(state: AppState, step: Int) {
 private fun Number(value: Int, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Box(
-        modifier.size(26.dp).background(p.background, CircleShape).padding(2.dp).background(p.chartAdded, CircleShape),
+        modifier.size(26.dp).background(p.background, CircleShape).padding(2.dp).background(p.mark, CircleShape),
         contentAlignment = Alignment.Center,
     ) { Label(value.toString(), size = 13, weight = FontWeight.Bold, color = Color.Black) }
 }

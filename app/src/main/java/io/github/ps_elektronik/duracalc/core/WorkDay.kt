@@ -24,6 +24,9 @@ data class Step(val above: Int, val pause: Int)
 /** Statutory breaks in Germany (section 4 ArbZG). */
 val LEGAL_STEPS = listOf(Step(360, 30), Step(540, 45))
 
+/** A week without entries. */
+val NO_TIMES: List<Int?> = List(7) { null }
+
 data class Profile(
     val name: String = "",
     val mode: Mode = Mode.END,
@@ -40,7 +43,10 @@ data class Profile(
     val shortAuto: Short = Short.RULE,
     val shortManual: Short = Short.ENTERED,
     val deduct: Deduct = Deduct.INSIDE,
+    /** Longest working day, 0 for none. */
     val limit: Int = 600,
+    /** True if time beyond [limit] is not credited. */
+    val cap: Boolean = true,
     val frame: Boolean = false,
     val frameFrom: Int = 360,
     val frameTo: Int = 1260,
@@ -48,9 +54,18 @@ data class Profile(
     val core: Boolean = false,
     val coreFrom: Int = 540,
     val coreTo: Int = 900,
+    /** Adds up the times of one week; older weeks are never kept. */
+    val weekly: Boolean = false,
+    /** Monday of the week that [done] belongs to, as epoch day. */
+    val doneWeek: Long = 0,
+    /** Times worked from Monday to Sunday, null if nothing was entered. */
+    val done: List<Int?> = NO_TIMES,
 ) {
     /** Target for a weekday, 0 = Monday. */
     fun targetOn(weekday: Int): Int = if (targetKind == TargetKind.WEEK) days[weekday] else target
+
+    /** Target in the overview of the week, where a daily target only applies from Monday to Friday. */
+    fun plannedOn(weekday: Int): Int = if (targetKind == TargetKind.WEEK) days[weekday] else if (weekday < 5) target else 0
 }
 
 /** A manual break: either from/to as clock times or only a duration. */
@@ -69,13 +84,16 @@ data class DayResult(
     val required: Int,
     /** Work credited towards the target. */
     val credited: Int,
+    /** Work beyond the daily limit. It is part of [credited] unless the profile stops there. */
+    val over: Int,
     /** Work relevant for breaks and the daily limit. */
     val work: Int,
     /** Working time above which [required] applies, 0 if no break is required. */
     val threshold: Int,
 )
 
-data class EndResult(val end: Int, val fits: Boolean, val missing: Int = 0, val possible: Boolean = true)
+/** [limited] means that the daily limit ended the day before the target was reached. */
+data class EndResult(val end: Int, val fits: Boolean, val missing: Int = 0, val possible: Boolean = true, val limited: Boolean = false)
 
 /** Spreads weekly minutes evenly over Monday to Friday; the first days take the remainder. */
 fun distribute(week: Int): List<Int> =
@@ -148,16 +166,19 @@ fun evaluate(p: Profile, start: Int, end: Int, input: PauseInput, target: Int): 
     val insideLeft = insideGross - timedInside
     val outsideLeft = attendance - insideGross - (timedAll - timedInside)
     val fromInside = if (p.deduct == Deduct.INSIDE || !p.outsideCounts) min(free, insideLeft) else free - min(free, outsideLeft)
-    val credited = insideLeft - fromInside
+    val worked = insideLeft - fromInside
     val outside = outsideLeft - (free - fromInside)
+    val work = if (p.outsideCounts) worked + outside else worked
+    val over = if (p.limit > 0) max(0, work - p.limit) else 0
     return DayResult(
         attendance = attendance,
         outside = outside,
         pause = timedAll + free,
         entered = entered,
         required = required,
-        credited = credited,
-        work = if (p.outsideCounts) credited + outside else credited,
+        credited = if (p.cap) max(0, worked - over) else worked,
+        over = over,
+        work = work,
         threshold = step?.above ?: 0,
     )
 }
@@ -167,14 +188,18 @@ private const val MAX_WAIT = 240
 
 /**
  * First minute at which [target] is reached. Only time inside the frame counts, so the day ends with the frame
- * at the latest; [EndResult.missing] is what is left then. Without any countable time, it is not [EndResult.possible].
+ * or with the daily limit at the latest; [EndResult.missing] is what is left then. Without any countable time, it is not [EndResult.possible].
  */
 fun findEnd(p: Profile, start: Int, input: PauseInput, target: Int): EndResult {
     val last = start + 2 * DAY
     val frame = if (p.frame) windows(p.frameFrom, p.frameTo).first { it.last > start } else null
     if (frame != null && frame.first - start > MAX_WAIT) return EndResult(start, false, target, possible = false)
     val close = if (frame == null) last else min(last, frame.last)
-    for (e in start..close) if (evaluate(p, start, e, input, target).credited >= target) return EndResult(e, true)
+    for (e in start..close) {
+        val day = evaluate(p, start, e, input, target)
+        if (day.credited >= target) return EndResult(e, true)
+        if (p.cap && p.limit > 0 && day.work >= p.limit) return EndResult(e, false, target - day.credited, limited = true)
+    }
     return EndResult(close, false, target - evaluate(p, start, close, input, target).credited)
 }
 

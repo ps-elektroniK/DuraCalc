@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,8 +32,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ps_elektronik.duracalc.AppState
 import io.github.ps_elektronik.duracalc.R
 import io.github.ps_elektronik.duracalc.core.CalcInput
+import io.github.ps_elektronik.duracalc.core.CalcOp
 import io.github.ps_elektronik.duracalc.core.CalcUnit
 import io.github.ps_elektronik.duracalc.core.EntryKind
 import io.github.ps_elektronik.duracalc.core.MonthDays
@@ -69,6 +77,10 @@ class FieldSpec(
     val max: Int,
     val now: Boolean,
     val next: String?,
+    /** Removes the value; without it, the C key only clears the digits. */
+    val clear: (() -> Unit)? = null,
+    /** Closes the keypad after a complete input instead of going on to the next field. */
+    val single: Boolean = false,
     val commit: (Int) -> Unit,
 )
 
@@ -127,6 +139,7 @@ class KeypadState {
 
     fun clear() {
         typed = ""
+        fields[active]?.clear?.invoke()
     }
 
     fun set(value: Int) {
@@ -137,7 +150,7 @@ class KeypadState {
     private fun apply(field: FieldSpec, text: String) {
         typed = text
         entryValue(field.kind, text)?.let { field.commit(it.coerceIn(0, field.max)) }
-        if (entryComplete(field.kind, text)) next()
+        if (entryComplete(field.kind, text)) if (field.single) close() else next()
     }
 }
 
@@ -150,7 +163,7 @@ private fun decimalSeparator(): Char = DecimalFormatSymbols.getInstance().decima
 /** A value that is edited with the keypad. [next] is the field that follows after a complete input. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun KeypadField(id: String, label: String, shown: String, spec: FieldSpec, modifier: Modifier, size: Int) {
+private fun KeypadField(id: String, label: String, shown: String, spec: FieldSpec, modifier: Modifier, size: Int, faint: Boolean = false) {
     val p = LocalPalette.current
     val keypad = LocalKeypad.current
     val focus = LocalFocusManager.current
@@ -190,29 +203,57 @@ private fun KeypadField(id: String, label: String, shown: String, spec: FieldSpe
         ) {
             Label(
                 text, size = size, weight = FontWeight.SemiBold, align = TextAlign.Center,
-                color = if (active && typed.isEmpty()) p.muted else p.text,
+                color = if ((active || faint) && typed.isEmpty()) p.muted else p.text,
             )
         }
     }
 }
+
+/** Value that cannot be changed here. */
+@Composable
+fun FixedField(label: String, value: String, modifier: Modifier) {
+    val p = LocalPalette.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label(label, size = 14, color = p.muted)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).drawBehind {
+                val line = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = p.border,
+                    topLeft = Offset(line / 2, line / 2),
+                    size = Size(size.width - line, size.height - line),
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4 * line, 3 * line))),
+                )
+            },
+            contentAlignment = Alignment.Center,
+        ) { Label(value, size = 20, weight = FontWeight.SemiBold, color = p.muted) }
+    }
+}
+
+/** Target of its own for this calculation; [value] is null as long as the profile applies. */
+@Composable
+fun OwnTargetField(id: String, label: String, none: String, value: Int?, modifier: Modifier, next: String?, onChange: (Int) -> Unit) = KeypadField(
+    id, label, value?.let { clock(it) } ?: none, FieldSpec(EntryKind.CLOCK, 1439, false, next, commit = onChange), modifier, if (value == null) 17 else 20, value == null,
+)
 
 /** Clock time or duration as hh:mm. [now] offers a key for the current time. */
 @Composable
 fun ClockField(
     id: String, label: String, value: Int, modifier: Modifier = Modifier,
     size: Int = 20, now: Boolean = false, next: String? = null, onChange: (Int) -> Unit,
-) = KeypadField(id, label, clock(value), FieldSpec(EntryKind.CLOCK, 1439, now, next, onChange), modifier, size)
+) = KeypadField(id, label, clock(value), FieldSpec(EntryKind.CLOCK, 1439, now, next, commit = onChange), modifier, size)
 
 @Composable
 fun NumberField(
     id: String, label: String, value: Int, modifier: Modifier = Modifier,
     size: Int = 20, max: Int = 9999, next: String? = null, onChange: (Int) -> Unit,
-) = KeypadField(id, label, value.toString(), FieldSpec(EntryKind.NUMBER, max, false, next, onChange), modifier, size)
+) = KeypadField(id, label, value.toString(), FieldSpec(EntryKind.NUMBER, max, false, next, commit = onChange), modifier, size)
 
 /** Hours with decimals such as 38,5; the value is in minutes. */
 @Composable
 fun HoursField(id: String, label: String, value: Int, modifier: Modifier = Modifier, max: Int, next: String? = null, onChange: (Int) -> Unit) =
-    KeypadField(id, label, decimal(value / 60.0, 0), FieldSpec(EntryKind.HOURS, max, false, next, onChange), modifier, 20)
+    KeypadField(id, label, decimal(value / 60.0, 0), FieldSpec(EntryKind.HOURS, max, false, next, commit = onChange), modifier, 20)
 
 private enum class KeyStyle { PLAIN, OUTLINE, FILLED }
 
@@ -263,7 +304,7 @@ private fun KeyRows(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun KeyRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+private fun KeyRow(content: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
 /** Keypad for clock times, numbers and hours. */
@@ -301,8 +342,12 @@ fun EntryKeypad(state: KeypadState) {
     }
 }
 
-/** Key for days with a separate arrow that offers longer units. Holding the key does the same. */
+/** Reacts differently to a tap and to holding. */
 @OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.holdable(label: String, onHold: () -> Unit, onClick: () -> Unit): Modifier =
+    combinedClickable(role = Role.Button, onLongClickLabel = label, onLongClick = onHold, onClick = onClick)
+
+/** Key for days with a separate arrow that offers longer units. Holding the key does the same. */
 @Composable
 private fun DaysKey(modifier: Modifier, filled: Boolean, onMore: () -> Unit, onClick: () -> Unit) {
     val p = LocalPalette.current
@@ -313,8 +358,7 @@ private fun DaysKey(modifier: Modifier, filled: Boolean, onMore: () -> Unit, onC
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.weight(1f).height(48.dp)
-                .combinedClickable(role = Role.Button, onLongClickLabel = more, onLongClick = onMore, onClick = onClick),
+            Modifier.weight(1f).height(48.dp).holdable(more, onMore, onClick),
             contentAlignment = Alignment.Center,
         ) { Label(stringResource(R.string.unit_days), size = 17, weight = FontWeight.SemiBold, color = color, align = TextAlign.Center) }
         Box(Modifier.size(1.5.dp, 48.dp).background(color))
@@ -335,6 +379,13 @@ fun CalcKeypad(state: AppState) {
         state.moreUnits = false
         state.calc = value
     }
+    @Composable
+    fun RowScope.Digits(digits: String) {
+        for (c in digits) Key(c.toString(), Modifier.weight(1f)) { set(input.key(c, zone)) }
+    }
+    @Composable
+    fun RowScope.Sign(op: CalcOp, label: Int, plain: Boolean = false, weight: Float = 1f) =
+        Key(sign(op), Modifier.weight(weight), if (plain) KeyStyle.PLAIN else KeyStyle.FILLED, stringResource(label)) { set(input.op(op, zone)) }
     KeyRows {
         KeyRow {
             val m = Modifier.weight(1f)
@@ -356,23 +407,24 @@ fun CalcKeypad(state: AppState) {
             Key("min", m, style, size = 17) { set(input.unit(CalcUnit.MINUTES, zone)) }
         }
         KeyRow {
-            val m = Modifier.weight(1f)
-            for (c in "789") Key(c.toString(), m) { set(input.key(c)) }
-            Key("+", m, KeyStyle.FILLED, description = stringResource(R.string.add)) { set(input.sign(false)) }
+            Digits("789")
+            Sign(CalcOp.DIVIDE, R.string.divide)
+            Key("C", Modifier.weight(1f), description = stringResource(R.string.clear_all)) { set(CalcInput()) }
         }
         KeyRow {
-            val m = Modifier.weight(1f)
-            for (c in "456") Key(c.toString(), m) { set(input.key(c)) }
-            Key(MINUS, m, KeyStyle.FILLED, description = stringResource(R.string.subtract)) { set(input.sign(true)) }
+            Digits("456")
+            Sign(CalcOp.TIMES, R.string.multiply)
+            Sign(CalcOp.OPEN, R.string.bracket_open, plain = true)
         }
         KeyRow {
-            val m = Modifier.weight(1f)
-            for (c in "123") Key(c.toString(), m) { set(input.key(c)) }
-            Key("C", m, description = stringResource(R.string.clear)) { set(CalcInput()) }
+            Digits("123")
+            Sign(CalcOp.MINUS, R.string.subtract)
+            Sign(CalcOp.CLOSE, R.string.bracket_close, plain = true)
         }
         KeyRow {
-            Key("0", Modifier.weight(3.15f)) { set(input.key('0')) }
-            Key(decimalSeparator().toString(), Modifier.weight(1f)) { set(input.key('.')) }
+            Key("0", Modifier.weight(2.1f)) { set(input.key('0', zone)) }
+            Key(decimalSeparator().toString(), Modifier.weight(1f)) { set(input.key('.', zone)) }
+            Sign(CalcOp.PLUS, R.string.add, weight = 2.1f)
         }
     }
 }

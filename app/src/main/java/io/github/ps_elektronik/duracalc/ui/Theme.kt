@@ -62,21 +62,26 @@ data class Palette(
     val key: Color,
     val tip: Color,
     val pending: Color,
-    val chartBreak: Color,
-    val chartShort: Color,
-    val chartAdded: Color,
-    val chartOutside: Color,
-    val chartOutsideEdge: Color,
+    /** Background of the numbers in the introduction. */
+    val mark: Color,
+    val chart: Map<ChartPart, ChartColor>,
 )
 
 /** Black or white, whichever is easier to read on [color]. */
 private fun onColor(color: Color) = if (color.luminance() > 0.18f) Color.Black else Color.White
 
 /** The dark palette uses pure black surfaces to save power on OLED displays. */
-fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
+fun palette(dark: Boolean, choice: Accent, chart: Map<ChartPart, Accent> = emptyMap()): Palette {
+    val accent = choice.color
+    val surface = Color(if (dark) 0xFF000000 else 0xFFFFFFFF)
+    val colors = (chartDefaults(dark, choice) + chart).mapValues { (_, value) -> chartColor(value, dark, surface) }
+    return if (dark) darkPalette(accent, surface, colors) else lightPalette(accent, surface, colors)
+}
+
+private fun darkPalette(accent: Color, surface: Color, chart: Map<ChartPart, ChartColor>) = Palette(
     dark = true,
     background = Color(0xFF000000),
-    surface = Color(0xFF000000),
+    surface = surface,
     text = Color(0xFFEEF3F2),
     muted = Color(0xFFA9B7B4),
     border = Color(0xFF5A6864),
@@ -93,15 +98,14 @@ fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
     key = Color(0xFF1B2221),
     tip = Color(0xFF161D1C),
     pending = Color(0xFFFFC65C),
-    chartBreak = Color(0xFF6A7975),
-    chartShort = Color(0xFFFF6257),
-    chartAdded = Color(0xFFFFC65C),
-    chartOutside = Color(0xFF8E1414),
-    chartOutsideEdge = Color(0xFFF08A82),
-) else Palette(
+    mark = Color(0xFFFFC65C),
+    chart = chart,
+)
+
+private fun lightPalette(accent: Color, surface: Color, chart: Map<ChartPart, ChartColor>) = Palette(
     dark = false,
     background = Color(0xFFEDF1F0),
-    surface = Color(0xFFFFFFFF),
+    surface = surface,
     text = Color(0xFF13201F),
     muted = Color(0xFF40524F),
     border = Color(0xFF7F918E),
@@ -118,11 +122,8 @@ fun palette(dark: Boolean, accent: Color): Palette = if (dark) Palette(
     key = Color(0xFFFFFFFF),
     tip = Color(0xFFDDE8E7),
     pending = Color(0xFF6B4500),
-    chartBreak = Color(0xFF6F8783),
-    chartShort = Color(0xFFB3261E),
-    chartAdded = Color(0xFFE8A317),
-    chartOutside = Color(0xFF7A1010),
-    chartOutsideEdge = Color(0xFF7A1010),
+    mark = Color(0xFFE8A317),
+    chart = chart,
 )
 
-val LocalPalette = staticCompositionLocalOf { palette(false, LIGHT_ACCENTS.first().second.color) }
+val LocalPalette = staticCompositionLocalOf { palette(false, LIGHT_ACCENTS.first().second) }

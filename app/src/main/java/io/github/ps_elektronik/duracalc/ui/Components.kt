@@ -61,7 +61,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ps_elektronik.duracalc.R
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal val FieldShape = RoundedCornerShape(12.dp)
 private val CardShape = RoundedCornerShape(16.dp)
@@ -175,22 +178,24 @@ fun NameField(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-fun Result(value: String, detail: String, size: Int, extra: @Composable () -> Unit = {}) {
+fun Result(value: String, detail: String, size: Int, hint: String? = null, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier
             .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
             .fillMaxWidth()
-            .background(p.resultBackground, shape)
+            .clip(shape)
+            .background(p.resultBackground)
             .border(1.5.dp, p.accent, shape)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = hint, onClick = leaving(onClick)) else Modifier)
             .padding(horizontal = 20.dp, vertical = 13.dp),
     ) {
-        Label(value, size = size, weight = FontWeight.SemiBold, color = p.resultText)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(detail, Modifier.weight(1f), size = 17, color = p.resultMuted)
-            extra()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Label(value, Modifier.weight(1f), size = size, weight = FontWeight.SemiBold, color = p.resultText)
+            if (hint != null) Label(hint, size = 13, color = p.resultMuted, align = TextAlign.End)
         }
+        Label(detail, size = 17, color = p.resultMuted)
     }
 }
 
@@ -332,9 +337,21 @@ fun ColorSlider(text: String, value: Int, max: Int, track: List<Color>, onChange
     }
 }
 
-/** Key and value rows. With [onClick], the whole card reacts to a tap. */
+/** Line at the bottom of a card that says what a tap does. */
 @Composable
-fun Values(rows: List<Pair<String, String>>, clickLabel: String? = null, onClick: (() -> Unit)? = null) {
+private fun TapHint(text: String) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+    Label(text, Modifier.fillMaxWidth().padding(vertical = 8.dp), size = 13, weight = FontWeight.SemiBold, color = p.accent, align = TextAlign.Center)
+}
+
+/** Key and value rows. With [onClick], the whole card reacts to a tap; [onInfo] adds an info button to the first row. */
+@Composable
+fun Values(
+    rows: List<Pair<String, String>>,
+    hint: String? = null, onClick: (() -> Unit)? = null,
+    infoLabel: String = "", onInfo: (() -> Unit)? = null,
+) {
     val p = LocalPalette.current
     Column(
         Modifier
@@ -342,73 +359,129 @@ fun Values(rows: List<Pair<String, String>>, clickLabel: String? = null, onClick
             .clip(CardShape)
             .background(p.surface)
             .border(1.dp, p.line, CardShape)
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = leaving(onClick)) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = hint, onClick = leaving(onClick)) else Modifier)
             .padding(horizontal = 16.dp, vertical = 2.dp),
     ) {
         rows.forEachIndexed { i, (key, value) ->
             if (i > 0) Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(p.line))
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().heightIn(min = 42.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Label(key, Modifier.weight(1f), color = p.muted)
-                Label(value, weight = FontWeight.SemiBold, align = TextAlign.End)
+                Label(key, Modifier.weight(1f).padding(vertical = 6.dp), color = p.muted)
+                Label(value, Modifier.padding(vertical = 6.dp), weight = FontWeight.SemiBold, align = TextAlign.End)
+                if (i == 0 && onInfo != null) Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onInfo).semantics { contentDescription = infoLabel },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(R.drawable.ic_info, p.accent) }
+            }
+        }
+        if (hint != null) TapHint(hint)
+    }
+}
+
+data class Slice(val label: String, val value: String, val amount: Int, val color: ChartColor)
+
+/**
+ * Ring in which everything that does not count is pulled out. The rest is full once the target is reached;
+ * until then, [missing] leaves a gap.
+ */
+@Composable
+fun Ring(counted: List<Slice>, missing: Int, other: List<Slice>, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val pulled = other.sumOf { it.amount }
+    val total = (counted.sumOf { it.amount } + missing + pulled).coerceAtLeast(1)
+    Canvas(modifier.size(144.dp)) {
+        val unit = size.width / 160
+        val width = 24 * unit
+        val radius = 52 * unit
+        var angle = -90f
+        fun slice(amount: Int, color: ChartColor, shift: Offset) {
+            val sweep = 360f * amount / total
+            fun arc(paint: Color, inset: Float, stroke: Float) = drawArc(
+                color = paint,
+                startAngle = angle + GAP / 2 + inset,
+                sweepAngle = (sweep - GAP - 2 * inset).coerceIn(if (inset > 0) 0.4f else 1f, 357f),
+                useCenter = false,
+                topLeft = Offset(size.width / 2 - radius + shift.x, size.height / 2 - radius + shift.y),
+                size = Size(2 * radius, 2 * radius),
+                style = Stroke(stroke),
+            )
+            arc(color.edge, 0f, width)
+            if (color.edge != color.fill) arc(color.fill, minOf(2f, sweep / 4), width - 4 * unit)
+            angle += sweep
+        }
+        val still = Offset(0f, 0f)
+        counted.forEach { slice(it.amount, it.color, still) }
+        if (missing > 0) slice(missing, ChartColor(p.surface, p.border), still)
+        val middle = (angle + 180f * pulled / total) * PI.toFloat() / 180
+        val shift = Offset(13 * unit * cos(middle), 13 * unit * sin(middle))
+        other.forEach { slice(it.amount, it.color, shift) }
+    }
+}
+
+/** Space between two slices in degrees. */
+private const val GAP = 2.5f
+
+@Composable
+private fun Legend(title: String, slices: List<Slice>) {
+    val p = LocalPalette.current
+    if (slices.isEmpty()) return
+    Label(title, size = 14, weight = FontWeight.SemiBold)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+    slices.forEach {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shape = RoundedCornerShape(3.dp)
+            Box(Modifier.padding(top = 3.dp).size(13.dp).background(it.color.fill, shape).border(2.dp, it.color.edge, shape))
+            Column {
+                Label(it.label, size = 14, color = p.muted)
+                Label(it.value, weight = FontWeight.SemiBold)
             }
         }
     }
 }
 
-/** With an [edge], the slice gets an outline, so dark colors stay visible on black. */
-data class Slice(val label: String, val value: String, val amount: Int, val color: Color, val edge: Color = color)
-
 @Composable
-fun Donut(slices: List<Slice>, clickLabel: String, onClick: () -> Unit) {
+fun Donut(counted: List<Slice>, missing: Slice?, other: List<Slice>, hint: String, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val total = slices.sumOf { it.amount }.coerceAtLeast(1)
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(CardShape)
             .background(p.surface)
             .border(1.dp, p.line, CardShape)
-            .clickable(onClickLabel = clickLabel, onClick = leaving(onClick))
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+            .clickable(onClickLabel = hint, onClick = leaving(onClick))
+            .padding(start = 14.dp, top = 14.dp, end = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ring(counted, missing?.amount ?: 0, other)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Legend(stringResource(R.string.counted), counted + listOfNotNull(missing))
+                Legend(stringResource(R.string.not_counted), other)
+            }
+        }
+        Column { TapHint(hint) }
+    }
+}
+
+/** Name of a color with a sample; [note] explains where it comes from. */
+@Composable
+fun ColorRow(text: String, note: String, color: ChartColor, onClick: (() -> Unit)? = null) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(9.dp)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(116.dp)) {
-            val width = 22.dp.toPx()
-            val gap = if (slices.size > 1) 2.5f else 0f
-            var angle = -90f
-            slices.forEach {
-                val sweep = 360f * it.amount / total
-                fun arc(color: Color, inset: Float, stroke: Float) = drawArc(
-                    color = color,
-                    startAngle = angle + gap / 2 + inset,
-                    sweepAngle = (sweep - gap - 2 * inset).coerceAtLeast(if (inset > 0) 0.5f else 1f),
-                    useCenter = false,
-                    topLeft = Offset(width / 2, width / 2),
-                    size = Size(size.width - width, size.height - width),
-                    style = Stroke(stroke),
-                )
-                arc(it.edge, 0f, width)
-                if (it.edge != it.color) arc(it.color, 2.2f, width - 4.dp.toPx())
-                angle += sweep
-            }
+        Column(Modifier.weight(1f)) {
+            Label(text)
+            if (note.isNotEmpty()) Label(note, size = 13, color = p.muted)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            slices.forEach {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    val shape = RoundedCornerShape(3.dp)
-                    Box(Modifier.padding(top = 3.dp).size(13.dp).background(it.color, shape).border(2.dp, it.edge, shape))
-                    Column {
-                        Label(it.label, size = 14, color = p.muted)
-                        Label(it.value, weight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
+        Box(Modifier.size(28.dp).background(color.fill, shape).border(2.5.dp, color.edge, shape))
     }
 }
 

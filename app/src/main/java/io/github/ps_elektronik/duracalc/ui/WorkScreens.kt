@@ -45,9 +45,14 @@ import io.github.ps_elektronik.duracalc.core.suggestPause
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+
+/** Working time per day that German law generally allows. */
+private const val LEGAL_LIMIT = 600
 
 /** 45 min, 10 h or 7 h 42 min. */
-private fun short(minutes: Int) = if (minutes < 60) "$minutes min" else duration(minutes).removeSuffix(" 0 min")
+internal fun short(minutes: Int) = if (minutes < 60) "$minutes min" else duration(minutes).removeSuffix(" 0 min")
 
 @Composable
 private fun modes() = listOf(Mode.END to stringResource(R.string.mode_end), Mode.WORKED to stringResource(R.string.mode_worked))
@@ -81,14 +86,19 @@ fun ColumnScope.WorkScreen(state: AppState) {
         val parts = listOfNotNull(
             stringResource(
                 when {
+                    found.limited -> R.string.limit_end
                     !found.fits -> R.string.frame_end
                     end >= DAY -> R.string.next_day
                     else -> R.string.mode_end
                 },
+                short(p.limit),
             ),
             if (state.countdown) stringResource(if (left >= 0) R.string.left else R.string.since, duration(left)) else null,
         )
-        Result(clock(end), parts.joinToString(", "), 56)
+        Result(
+            clock(end), parts.joinToString(", "), 56,
+            stringResource(if (state.countdown) R.string.tap_hide else R.string.tap_time_left), state::toggleCountdown,
+        )
     } else {
         val difference = day.credited - target
         Result(duration(day.credited), stringResource(R.string.to_target, (if (difference < 0) MINUS else "+") + duration(difference)), 42)
@@ -97,42 +107,49 @@ fun ColumnScope.WorkScreen(state: AppState) {
     Body {
         ProfileChips(state)
         Segments(modes(), p.mode) { state.modeNow = it }
+        val last = if (p.manual) null else "pause"
+        @Composable
+        fun RowScope.TotalBreak() {
+            if (!p.manual) NumberField("pause", stringResource(R.string.break_minutes), state.pauseTotal, Modifier.weight(1f), max = 999) { state.pauseTotal = it }
+        }
         Fields {
             val m = Modifier.weight(1f)
-            val last = if (p.manual) null else "pause"
-            ClockField("start", stringResource(R.string.begin), start, m, now = true, next = "end") { state.start = it }
-            if (found != null) ClockField("end", stringResource(R.string.target), target, m, next = last) { state.targetNow = it }
-            else ClockField("end", stringResource(R.string.end), state.end, m, now = true, next = last) { state.end = it }
-            if (!p.manual) NumberField("pause", stringResource(R.string.break_minutes), state.pauseTotal, m, max = 999) { state.pauseTotal = it }
+            val next = if (found != null && state.hasProfile) last ?: "own" else "end"
+            ClockField("start", stringResource(R.string.begin), start, m, now = true, next = next) { state.start = it }
+            if (found == null) ClockField("end", stringResource(R.string.end), state.end, m, now = true, next = last) { state.end = it }
+            else if (!state.hasProfile) ClockField("end", stringResource(R.string.target), target, m, next = last) { state.targetNow = it }
+            TotalBreak()
+        }
+        if (found != null && state.hasProfile) Fields {
+            val m = Modifier.weight(1f)
+            FixedField(stringResource(R.string.profile_target), clock(state.profileTarget), m)
+            OwnTargetField("own", stringResource(R.string.own_target), stringResource(R.string.no_own_target), state.targetNow, m, null) { state.targetNow = it }
+            if (state.targetNow != null) DeleteButton(stringResource(R.string.delete_own_target)) {
+                state.keypad.close()
+                state.targetNow = null
+            }
         }
         Segments(
             listOf(false to stringResource(R.string.breaks_auto_long), true to stringResource(R.string.breaks_manual_long)),
             p.manual,
         ) { state.manualNow = it }
         if (p.manual) PauseList(state) { suggestPause(p, start, if (found != null) null else end, it, target) }
-        if (p.targetKind == TargetKind.WEEK) {
-            HoursField("week", stringResource(R.string.week_done), state.weekDone, max = 10080) { state.weekDone = it }
-        }
 
         Warning(warnings(p, start, end, day, found))
 
         if (possible) {
             val toggle = { state.chart = !state.chart }
-            if (state.chart) Donut(slices(day), stringResource(R.string.show_values), toggle)
-            else Values(values(state, p, target, end, day, found, limitAt), stringResource(R.string.show_chart), toggle)
-
-            val options = buildList {
-                add("chart" to stringResource(if (state.chart) R.string.show_values else R.string.show_chart))
-                if (found != null) add("left" to stringResource(R.string.rest_from_now))
-            }
-            Segments(options, if (state.countdown && found != null) "left" else null) {
-                if (it == "chart") toggle() else state.toggleCountdown()
-            }
+            val base = if (state.hasProfile) state.profileTarget else target
+            // Without a profile, the target already is the end of work.
+            val compare = found == null || state.hasProfile
+            if (state.chart) DayChart(state, p, day, base, max(target, base), compare)
+            else Values(values(p, target, base, end, day, found, limitAt, compare), stringResource(R.string.tap_chart), toggle)
+            if (p.weekly) WeekButton(state, day.credited)
         }
 
         ActionButton(stringResource(if (state.adjust) R.string.hide_adjust else R.string.just_today)) { state.adjust = !state.adjust }
         if (state.adjust) {
-            ClockField("limit", stringResource(R.string.warn_above), p.limit) { state.limitNow = it }
+            ClockField("limit", stringResource(R.string.limit_now), p.limit) { state.limitNow = it }
             if (p.frame) {
                 Note(stringResource(R.string.deduct))
                 Segments(deductions(), p.deduct) { state.deductNow = it }
@@ -196,14 +213,23 @@ private fun warnings(p: Profile, start: Int, end: Int, day: DayResult, found: En
         )
         add("$what $why")
     }
-    if (p.limit > 0 && day.work > p.limit) add(
-        stringResource(R.string.warn_limit, duration(day.work)) + " " +
-            if (p.limit == 600) stringResource(R.string.reason_limit_legal) else stringResource(R.string.reason_limit_custom, short(p.limit)),
+    val legal = stringResource(R.string.reason_limit_legal)
+    if (found?.limited == true) {
+        val text = stringResource(R.string.warn_limit_end, short(p.limit), short(found.missing))
+        add(if (p.limit == LEGAL_LIMIT) "$text $legal" else text)
+    }
+    if (day.over > 0 || day.work > LEGAL_LIMIT) add(
+        listOfNotNull(
+            stringResource(R.string.warn_limit, duration(day.work)),
+            if (day.over > 0 && p.limit != LEGAL_LIMIT) stringResource(R.string.reason_limit_custom, short(p.limit)) else null,
+            if (day.work > LEGAL_LIMIT) legal else null,
+            if (day.over > 0) stringResource(if (p.cap) R.string.warn_over_ignored else R.string.warn_over_counts, short(day.over)) else null,
+        ).joinToString(" "),
     )
     val frame = clock(p.frameFrom) + "–" + clock(p.frameTo)
     val possible = found?.possible != false
     if (!possible) add(stringResource(R.string.warn_start_outside, frame, clock(start)))
-    else if (found != null && !found.fits) add(stringResource(R.string.warn_frame, clock(p.frameTo), short(found.missing)))
+    else if (found != null && !found.fits && !found.limited) add(stringResource(R.string.warn_frame, clock(p.frameTo), short(found.missing)))
     if (day.outside > 0) add(stringResource(R.string.warn_outside, short(day.outside), frame))
     if (p.core && possible) {
         val coreEnd = if (p.coreTo <= p.coreFrom) p.coreTo + DAY else p.coreTo
@@ -213,25 +239,44 @@ private fun warnings(p: Profile, start: Int, end: Int, day: DayResult, found: En
     if (night > 0) add(stringResource(R.string.warn_night, short(night)))
 }
 
+/** Over 10 h (does not count) */
 @Composable
-private fun slices(day: DayResult): List<Slice> {
+private fun overLimit(p: Profile) = stringResource(if (p.cap) R.string.over_limit_ignored else R.string.over_limit_counts, short(p.limit))
+
+/** The ring is full once [full] minutes are credited; everything above [base] is overtime. */
+@Composable
+private fun DayChart(state: AppState, p: Profile, day: DayResult, base: Int, full: Int, compare: Boolean) {
     val c = LocalPalette.current
+    @Composable
+    fun slice(label: String, amount: Int, part: ChartPart) = Slice(label, short(amount), amount, c.chart.getValue(part))
+    val over = slice(overLimit(p), day.over, ChartPart.LIMIT)
+    // Time beyond the limit has its own color, even if it counts.
+    val inside = if (p.cap) day.credited else max(0, day.credited - day.over)
+    val overtime = if (compare) max(0, inside - base) else 0
     val tooShort = day.required > day.entered
     val entered = minOf(day.entered, day.pause)
-    return listOf(
-        Slice(stringResource(R.string.credited), short(day.credited), day.credited, c.accent),
-        Slice(
-            stringResource(if (tooShort) R.string.break_too_short else R.string.break_label),
-            short(entered), entered, if (tooShort) c.chartShort else c.chartBreak,
-        ),
-        Slice(stringResource(R.string.break_added), short(day.pause - entered), day.pause - entered, c.chartAdded),
-        Slice(stringResource(R.string.outside_frame), short(day.outside), day.outside, c.chartOutside, c.chartOutsideEdge),
-    ).filter { it.amount > 0 }
+    val missing = max(0, full - day.credited)
+    Donut(
+        counted = listOfNotNull(
+            slice(stringResource(R.string.credited), inside - overtime, ChartPart.CREDITED),
+            slice(stringResource(R.string.overtime), overtime, ChartPart.OVERTIME),
+            if (p.cap) null else over.copy(amount = minOf(day.over, day.credited)),
+        ).filter { it.amount > 0 },
+        missing = if (missing > 0) Slice(stringResource(R.string.missing), short(missing), missing, ChartColor(c.surface, c.border)) else null,
+        other = listOfNotNull(
+            if (tooShort) slice(stringResource(R.string.break_too_short), entered, ChartPart.SHORT)
+            else slice(stringResource(R.string.break_label), entered, ChartPart.BREAK),
+            slice(stringResource(R.string.break_added), day.pause - entered, ChartPart.ADDED),
+            if (p.cap) over else null,
+            slice(stringResource(R.string.outside_frame), day.outside, ChartPart.OUTSIDE),
+        ).filter { it.amount > 0 },
+        hint = stringResource(R.string.tap_values),
+    ) { state.chart = false }
 }
 
 @Composable
 private fun values(
-    state: AppState, p: Profile, target: Int, end: Int, day: DayResult, found: EndResult?, limitAt: Int?,
+    p: Profile, target: Int, base: Int, end: Int, day: DayResult, found: EndResult?, limitAt: Int?, compare: Boolean,
 ): List<Pair<String, String>> = buildList {
     @Composable
     fun later(minutes: Int) = if (minutes >= DAY) stringResource(R.string.following_day, clock(minutes)) else clock(minutes)
@@ -239,12 +284,12 @@ private fun values(
     if (found == null) add(stringResource(R.string.target) to duration(target))
     add(stringResource(R.string.attendance) to duration(day.attendance))
     add(stringResource(R.string.deducted_break) to "${day.pause} min")
+    val more = day.credited - base
+    if (compare && more != 0) add(stringResource(if (more > 0) R.string.overtime else R.string.below_target) to duration(abs(more)))
+    if (day.over > 0) add(overLimit(p) to duration(day.over))
     if (day.outside > 0) add(stringResource(R.string.outside_frame) to duration(day.outside))
     if (limitAt != null) add(stringResource(R.string.limit_reached, short(p.limit)) to later(limitAt))
     add(stringResource(R.string.rest_until) to later(end + 660))
-    if (p.targetKind == TargetKind.WEEK) {
-        add(stringResource(R.string.week_left) to duration((p.week - state.weekDone - day.credited).coerceAtLeast(0)))
-    }
 }
 
 @Composable
@@ -274,6 +319,10 @@ private fun SimpleProfile(p: Profile, set: (Profile.() -> Profile) -> Unit) {
 
     Question(stringResource(R.string.usual_break), stringResource(R.string.info_usual_break))
     NumberField("usual", stringResource(R.string.break_minutes), p.pause, max = 999) { set { copy(pause = it) } }
+
+    Question(stringResource(R.string.week_sums), stringResource(R.string.info_week_sums))
+    Segments(onOff(), p.weekly) { set { copy(weekly = it) } }
+    if (p.weekly) Note(stringResource(R.string.week_sums_how))
 }
 
 @Composable
@@ -366,9 +415,16 @@ private fun AdvancedProfile(state: AppState, p: Profile, set: (Profile.() -> Pro
         ClockField("coreTo", stringResource(R.string.to), p.coreTo, m) { set { copy(coreTo = it) } }
     }
 
-    Question(stringResource(R.string.limit_warning), stringResource(R.string.info_limit))
+    Question(stringResource(R.string.limit), stringResource(R.string.info_limit))
     Segments(onOff(), p.limit > 0) { set { copy(limit = if (it) 600 else 0) } }
-    if (p.limit > 0) ClockField("limit", stringResource(R.string.warn_above), p.limit) { set { copy(limit = it.coerceAtLeast(1)) } }
+    if (p.limit > 0) {
+        ClockField("limit", stringResource(R.string.limit_per_day), p.limit) { set { copy(limit = it.coerceAtLeast(1)) } }
+        Question(stringResource(R.string.time_over_limit), stringResource(R.string.info_over_limit))
+        Segments(
+            listOf(true to stringResource(R.string.over_ignored), false to stringResource(R.string.over_counts)),
+            p.cap,
+        ) { set { copy(cap = it) } }
+    }
 
     var asked by remember { mutableStateOf(false) }
     ActionButton(stringResource(if (asked) R.string.delete_confirm else R.string.delete_profile)) {

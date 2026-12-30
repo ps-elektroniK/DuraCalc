@@ -61,7 +61,7 @@ fun DuraCalcApp(state: AppState, onTheme: (Boolean) -> Unit) {
 
     val accent = if (dark) state.darkAccent else state.lightAccent
     CompositionLocalProvider(
-        LocalPalette provides palette(dark, accent.color),
+        LocalPalette provides palette(dark, accent, if (dark) state.darkChart else state.lightChart),
         LocalKeypad provides state.keypad,
     ) { Frame(state) }
 }
@@ -75,11 +75,22 @@ private fun Frame(state: AppState) {
     val intro = screen == Screen.INTRO
     val panel = screen == Screen.CALC && (state.month != null || state.time != null || state.monthList)
     BackHandler(enabled = sub) { if (intro && state.slide > 0) state.slide-- else state.back() }
+    BackHandler(enabled = state.weekOpen) { state.closeWeek() }
     BackHandler(enabled = state.keypad.active != null) { state.keypad.close() }
     BackHandler(enabled = panel || state.moreUnits && screen == Screen.CALC) { state.closePanels() }
 
+    Box(Modifier.fillMaxSize().background(p.background)) {
+        Main(state, screen, sub, intro, panel, typing)
+        if (state.weekOpen) WeekOverlay(state)
+        state.notice?.let { NoticeBar(state, it) }
+    }
+}
+
+@Composable
+private fun Main(state: AppState, screen: Screen, sub: Boolean, intro: Boolean, panel: Boolean, typing: Boolean) {
+    val p = LocalPalette.current
     Column(
-        Modifier.fillMaxSize().background(p.background).safeDrawingPadding(),
+        Modifier.fillMaxSize().safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -114,10 +125,13 @@ private fun Frame(state: AppState) {
                     Screen.LICENSE -> LicenseScreen()
                     Screen.COMPONENTS -> ComponentsScreen()
                     Screen.INTRO -> IntroScreen(state)
+                    Screen.CHART -> ChartScreen(state)
+                    Screen.CHART_COLOR -> ChartColorScreen(state)
                 }
             }
         }
-        val entering = state.keypad.active != null
+        // The overview of the week shows its own keypad.
+        val entering = state.keypad.active != null && !state.weekOpen
         when {
             entering -> EntryKeypad(state.keypad)
             intro -> IntroBar(state)
@@ -169,4 +183,6 @@ private fun title(screen: Screen): Int = when (screen) {
     Screen.LICENSE -> R.string.license
     Screen.COMPONENTS -> R.string.components
     Screen.INTRO -> R.string.intro
+    Screen.CHART -> R.string.chart_colors
+    Screen.CHART_COLOR -> R.string.change_color
 }

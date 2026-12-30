@@ -13,8 +13,8 @@ class WorkDayTest {
     private fun manual(vararg p: Pause) = PauseInput(true, entries = p.toList())
     private fun timed(from: Int, to: Int) = Pause(true, from, to)
     private fun loose(min: Int) = Pause(false, minutes = min)
-    private val open = Profile(frame = false)
-    private val std = Profile(frame = true)
+    private val open = Profile(frame = false, cap = false)
+    private val std = Profile(frame = true, cap = false)
     private val night = Profile(frame = true, frameFrom = t(21), frameTo = t(7), pause = 45)
 
     @Test fun legalBreakStartsAboveSixHours() {
@@ -52,7 +52,7 @@ class WorkDayTest {
         assertEquals(EndResult(t(21), false, 90), findEnd(std, t(14), auto(30), 480))
         assertEquals(EndResult(t(22), false, 480, possible = false), findEnd(std, t(22), auto(30), 480))
         // Without a profile there is no frame.
-        assertEquals(EndResult(t(30, 30), true), findEnd(Profile(), t(22), auto(30), 480))
+        assertEquals(EndResult(t(30, 30), true), findEnd(open, t(22), auto(30), 480))
         val r = evaluate(std, t(5, 30), t(16, 30), auto(30), 480)
         assertEquals(listOf(30, 45, 585, 615), listOf(r.outside, r.pause, r.credited, r.work))
     }
@@ -105,6 +105,27 @@ class WorkDayTest {
         assertNull(findLimit(std.copy(limit = 0), t(7), auto(30), 480))
     }
 
+    @Test fun limitStopsTheClock() {
+        val capped = open.copy(cap = true)
+        // 11 h of work with a 45 min break: the last hour is only credited without the cap.
+        evaluate(capped, t(7), t(18, 45), auto(45), 480).let { assertEquals(listOf(600, 60, 660), listOf(it.credited, it.over, it.work)) }
+        evaluate(open, t(7), t(18, 45), auto(45), 480).let { assertEquals(listOf(660, 60, 660), listOf(it.credited, it.over, it.work)) }
+        assertEquals(EndResult(t(17, 45), false, 60, limited = true), findEnd(capped, t(7), auto(30), 660))
+        assertEquals(EndResult(t(17, 45), true), findEnd(capped, t(7), auto(30), 600))
+        assertEquals(t(18, 45), findEnd(open, t(7), auto(30), 660).end)
+        assertEquals(660, evaluate(capped.copy(limit = 0), t(7), t(18, 45), auto(45), 480).credited)
+        // Own limit, and time outside the frame counts towards it.
+        assertEquals(540, evaluate(capped.copy(limit = 540), t(7), t(18, 45), auto(45), 480).credited)
+        evaluate(std.copy(cap = true), t(5), t(16, 45), auto(45), 480).let { assertEquals(listOf(540, 60, 60), listOf(it.credited, it.outside, it.over)) }
+        // The end of the frame comes first.
+        assertEquals(EndResult(t(21), false, 270), findEnd(std.copy(cap = true), t(14), auto(30), 660))
+    }
+
+    @Test fun plannedWeek() {
+        assertEquals(listOf(480, 480, 480, 480, 480, 0, 0), List(7) { Profile().plannedOn(it) })
+        assertEquals(distribute(2310), List(7) { Profile(targetKind = TargetKind.WEEK, days = distribute(2310)).plannedOn(it) })
+    }
+
     @Test fun remainingTime() {
         assertEquals(135, remaining(t(7), t(15, 30), t(13, 15)))
         assertEquals(-30, remaining(t(7), t(15, 30), t(16)))
@@ -135,9 +156,9 @@ class WorkDayTest {
     }
 
     @Test fun codecKeepsProfiles() {
-        val list = listOf(std, night.copy(name = "Büro & Co = 100 %\n", manual = true, steps = emptyList(), limit = 0))
+        val list = listOf(std, night.copy(name = "Büro & Co = 100 %\n", manual = true, steps = emptyList(), limit = 0, weekly = true, doneWeek = 20815, done = listOf(462, null, 0, null, null, null, 240)))
         assertEquals(list, ProfileCodec.decode(ProfileCodec.encode(list)))
-        assertEquals(listOf(Profile(name = "x")), ProfileCodec.decode("name=x&mode=??&days=1,2&pause=-5&%%%"))
+        assertEquals(listOf(Profile(name = "x")), ProfileCodec.decode("name=x&done=1,2&mode=??&days=1,2&pause=-5&%%%"))
     }
 
     @Test fun suggestedBreak() {

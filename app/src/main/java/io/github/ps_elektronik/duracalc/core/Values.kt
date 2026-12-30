@@ -77,6 +77,8 @@ object ProfileCodec {
             "deduct" to p.deduct, "limit" to p.limit, "frame" to p.frame, "frameFrom" to p.frameFrom,
             "frameTo" to p.frameTo, "outside" to p.outsideCounts, "core" to p.core,
             "coreFrom" to p.coreFrom, "coreTo" to p.coreTo,
+            "cap" to p.cap, "weekly" to p.weekly, "doneWeek" to p.doneWeek,
+            "done" to p.done.joinToString(",") { it?.toString().orEmpty() },
         ).joinToString("&") { (k, v) -> k + "=" + enc(v.toString()) }
     }
 
@@ -123,6 +125,10 @@ object ProfileCodec {
             core = flag("core", d.core),
             coreFrom = num("coreFrom", d.coreFrom),
             coreTo = num("coreTo", d.coreTo),
+            cap = flag("cap", d.cap),
+            weekly = flag("weekly", d.weekly),
+            doneWeek = m["doneWeek"]?.toLongOrNull() ?: 0,
+            done = m["done"]?.split(',')?.map { v -> v.toIntOrNull()?.takeIf { it in 0 until DAY } }?.takeIf { it.size == 7 } ?: NO_TIMES,
         )
     }
 }

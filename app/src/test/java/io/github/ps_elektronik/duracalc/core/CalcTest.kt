@@ -20,7 +20,8 @@ class CalcTest {
             when (k) {
                 'T' -> s.unit(CalcUnit.DAYS, zone); 'h' -> s.unit(CalcUnit.HOURS, zone); 'm' -> s.unit(CalcUnit.MINUTES, zone)
                 'W' -> s.unit(CalcUnit.WEEKS, zone); 'M' -> s.unit(CalcUnit.MONTHS, zone); 'Y' -> s.unit(CalcUnit.YEARS, zone)
-                '+' -> s.sign(false); '-' -> s.sign(true); '<' -> s.erase(); else -> s.key(k)
+                '+' -> s.op(CalcOp.PLUS, zone); '-' -> s.op(CalcOp.MINUS, zone); '*' -> s.op(CalcOp.TIMES, zone); '/' -> s.op(CalcOp.DIVIDE, zone)
+                '(' -> s.op(CalcOp.OPEN, zone); ')' -> s.op(CalcOp.CLOSE, zone); '<' -> s.erase(); else -> s.key(k, zone)
             }
         }
     }
@@ -110,6 +111,52 @@ class CalcTest {
                 if (list.isNotEmpty()) assertEquals(java.time.temporal.ChronoUnit.DAYS.between(a, b), list.sumOf { it.days }.toLong())
             }
         }
+    }
+
+    @Test fun timesBeforePlus() {
+        assertEquals(540L, length(calc("3h+2*3h"))); assertEquals(360L, length(calc("3h*2")))
+        assertEquals(462L, length(calc("38.5h/5"))); assertEquals(3.75, (calc("30h/8h").evaluate(zone) as CalcResult.Ratio).value, 1e-9)
+        assertEquals(2550L, length(calc("8h30m*5"))); assertEquals(90L, length(calc("3h*0.5")))
+        assertEquals("2027-03-28T19:00", at(calc(now(2027, 3, 27, 18), "+2*12h")))
+        assertEquals("2028-06-19T00:00", at(calc(date(2027, 12, 19), "+2*3M")))
+        // Incomplete input shows the result so far.
+        calc("3h+2").outcome(zone).let { assertEquals(false, it.complete); assertEquals(CalcError.NEEDS_UNIT, it.problem) }
+        assertEquals(CalcError.DIVIDE_BY_ZERO, calc("3h/0").outcome(zone).problem); assertTrue(calc("3h*2").outcome(zone).complete)
+    }
+
+    @Test fun brackets() {
+        assertEquals(420L, length(calc("2*(3h+30m)"))); assertEquals(360L, length(calc("2(3h)")))
+        assertEquals(510L, length(calc("10h-(2h-30m)"))); assertEquals(1, calc("2*(3h").openBrackets)
+        assertEquals("2026-12-30T17:45", at(calc(today, "+(", date(2026, 12, 31), "-", date(2026, 12, 29), ")")))
+        assertEquals(4 * 1440L, length(calc("(", date(2026, 12, 31), "-", date(2026, 12, 29), ")*2")))
+        assertEquals("2027-03-01T00:00", at(calc(date(2027, 1, 31), "+(1M+1T)")))
+        assertEquals(CalcError.ADD_MOMENTS, calc(today, "+(", today, ")").error)
+        assertEquals(CalcError.NO_BRACKET, calc("3h)").error); assertEquals(CalcError.EMPTY_BRACKET, calc("(3h+)").error)
+        assertEquals(CalcError.NEEDS_SIGN, calc("3h(").error)
+    }
+
+    @Test fun impossibleProducts() {
+        assertEquals(CalcError.MULTIPLY_TIMES, calc("3h*2h").error); assertEquals(CalcError.MULTIPLY_MOMENT, calc(today, "*").error)
+        assertEquals(CalcError.MULTIPLY_MOMENT, calc("2*", today).error); assertEquals(CalcError.DIVIDE_BY_TIME, calc("6/2h").error)
+        assertEquals(CalcError.WHOLE_ONLY, calc(date(2027, 1, 1), "+3M/2").error); assertEquals(CalcError.NEEDS_NUMBER, calc("*").error)
+    }
+
+    @Test fun linesCanBeChanged() {
+        val input = calc("3h+14h-1h")
+        assertEquals(listOf(null, CalcOp.PLUS, CalcOp.MINUS), input.lines.map { it.sign })
+        assertEquals(1, calc("3h*(2+1)").lines.size); assertEquals(2, calc("3h+2*(1h+1h)").lines.size)
+        val changed = input.select(1).key('5', zone).unit(CalcUnit.HOURS, zone)
+        assertEquals(420L, length(changed)); assertEquals(1, changed.line)
+        assertEquals(-180L, length(changed.select(1).select(1).op(CalcOp.MINUS, zone)))
+        assertEquals(120L, length(changed.removeLine(1, zone))); assertEquals(240L, length(changed.removeLine(0, zone)))
+        // A sign after a changed value starts a new line behind it.
+        val inserted = calc("3h+4h").select(0).key('2', zone).unit(CalcUnit.HOURS, zone).op(CalcOp.PLUS, zone).key('1', zone).unit(CalcUnit.HOURS, zone)
+        assertEquals(420L, length(inserted)); assertEquals(3, inserted.lines.size)
+        // What would make the rest impossible is refused.
+        assertEquals(CalcError.SUBTRACT_MOMENT, calc(today, "-", today).removeLine(0, zone).error)
+        assertEquals(CalcInput(calc("3h+1h").tokens), calc("3h+1h").select(1).select(1))
+        assertEquals(360L, (calc("3h+2*3h").let { it.lineResult(it.lines[1], zone) } as CalcResult.Length).total)
+        assertNull(calc("3h").let { it.lineResult(it.lines[0], zone) })
     }
 
     @Test fun impossibleInputIsExplained() {
