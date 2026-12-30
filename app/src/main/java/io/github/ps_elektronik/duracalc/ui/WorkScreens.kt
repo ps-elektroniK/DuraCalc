@@ -298,11 +298,11 @@ fun ColumnScope.ProfileScreen(state: AppState) = Body {
     Segments(listOf(false to stringResource(R.string.simple), true to stringResource(R.string.advanced)), advanced) { advanced = it }
     // Always changes the current profile, never an outdated copy.
     val set: (Profile.() -> Profile) -> Unit = { change -> state.update(state.profile.change()) }
-    if (advanced) AdvancedProfile(state, state.profile, set) else SimpleProfile(state.profile, set)
+    if (advanced) AdvancedProfile(state.profile, set) else SimpleProfile(state, state.profile, set)
 }
 
 @Composable
-private fun SimpleProfile(p: Profile, set: (Profile.() -> Profile) -> Unit) {
+private fun SimpleProfile(state: AppState, p: Profile, set: (Profile.() -> Profile) -> Unit) {
     Question(stringResource(R.string.name), stringResource(R.string.info_name))
     NameField(stringResource(R.string.name), p.name) { set { copy(name = it) } }
 
@@ -323,6 +323,11 @@ private fun SimpleProfile(p: Profile, set: (Profile.() -> Profile) -> Unit) {
     Question(stringResource(R.string.week_sums), stringResource(R.string.info_week_sums))
     Segments(onOff(), p.weekly) { set { copy(weekly = it) } }
     if (p.weekly) Note(stringResource(R.string.week_sums_how))
+
+    var asked by remember { mutableStateOf(false) }
+    ActionButton(stringResource(if (asked) R.string.delete_confirm else R.string.delete_profile)) {
+        if (asked) state.deleteProfile() else asked = true
+    }
 }
 
 @Composable
@@ -347,7 +352,7 @@ private fun WeekTarget(p: Profile, set: (Profile.() -> Profile) -> Unit) {
 }
 
 @Composable
-private fun AdvancedProfile(state: AppState, p: Profile, set: (Profile.() -> Profile) -> Unit) {
+private fun AdvancedProfile(p: Profile, set: (Profile.() -> Profile) -> Unit) {
     Question(stringResource(R.string.enter_breaks), stringResource(R.string.info_enter_breaks))
     Segments(
         listOf(false to stringResource(R.string.breaks_auto), true to stringResource(R.string.breaks_manual)),
@@ -424,11 +429,6 @@ private fun AdvancedProfile(state: AppState, p: Profile, set: (Profile.() -> Pro
             listOf(true to stringResource(R.string.over_ignored), false to stringResource(R.string.over_counts)),
             p.cap,
         ) { set { copy(cap = it) } }
-    }
-
-    var asked by remember { mutableStateOf(false) }
-    ActionButton(stringResource(if (asked) R.string.delete_confirm else R.string.delete_profile)) {
-        if (asked) state.deleteProfile() else asked = true
     }
 }
 
