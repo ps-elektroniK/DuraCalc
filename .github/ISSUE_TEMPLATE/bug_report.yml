@@ -1,0 +1,29 @@
+name: Bug / Fehler
+description: Something is wrong or does not work. / Etwas stimmt nicht oder funktioniert nicht.
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you enter? / Was hast du eingegeben?
+      placeholder: "31.01.27 + 1 month / 31.01.27 + 1 Monat"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect? / Was ist passiert, und was hast du erwartet?
+      description: Screenshots help. / Screenshots helfen.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version / App-Version
+      description: Settings → About DuraCalc / Einstellungen → Über DuraCalc
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version / Handy und Android-Version
